@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: Shop scores API
+  version: 1.0.0
+paths:
+  /scores/best:
+    get:
+      operationId: get_best
+      summary: Best score
+      description: Returns the highest score among the last results.
+      parameters:
+        - name: limit
+          in: query
+          description: How many last results to consider.
+      responses:
+        "200":
+          description: The highest score.
+  /board/total:
+    get:
+      operationId: board_total
+      summary: Total of the board
+      responses:
+        "200":
+          description: Sum of all results on the board.
+  /board/reset:
+    delete:
+      operationId: reset_board
+      summary: Remove all results
+      responses:
+        "204":
+          description: The board is empty.

@@ -1,0 +1,15 @@
+encoder: Qwen/Qwen3-Embedding-0.6B
+revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+date: '2026-11-27'
+cal_pairs: 814
+cal_links: 2768
+f1_folds: 0.4802
+f1_pooled: 0.4762
+rule:
+  lexical: true
+  structural: true
+thresholds:
+  tau_link: 0.886641
+  tau_delta: 0.04852
+  tau_s: 0.034513
+  tau_sigma: 0.010022

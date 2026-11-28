@@ -1,0 +1,1114 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pairs: pilot</title><style>
+body{font-family:Segoe UI,Arial,sans-serif;margin:16px;background:#fafafa;color:#222}
+.card{background:#fff;border:1px solid #ccc;border-radius:6px;padding:12px 16px;margin:0 0 28px}
+h2{font-size:18px;margin:0 0 6px} .meta{color:#555;font-size:13px;margin-bottom:10px}
+.cols{display:flex;gap:12px} .cols>div{flex:1;min-width:0}
+h3{font-size:14px;margin:10px 0 4px}
+pre{background:#f4f4f4;border:1px solid #ddd;padding:8px;overflow:auto;font-size:12.5px;
+    font-family:Consolas,monospace;white-space:pre;max-height:420px;margin:0}
+pre.doc{white-space:pre-wrap;background:#fffbe6}
+.line{display:block} .add{background:#e6ffed} .del{background:#ffeef0}
+.hdr{color:#888} a{color:#0563c1}
+</style></head><body><h1>Pairs: pilot</h1><div class="card" id="p0001"><h2>#1 · fastapi_cache.decorator.cache</h2><div class="meta">split: pilot · repo: fastapi-cache · event: cosmetic · edge: describes · fragment: readme:README.md#quick-start</div><h3>Documentation fragment (before the change)</h3><pre class="doc">### Quick Start
+
+```python
+from fastapi import FastAPI
+from starlette.requests import Request
+from starlette.responses import Response
+
+from fastapi_cache import FastAPICache
+from fastapi_cache.backends.redis import RedisBackend
+from fastapi_cache.decorator import cache
+
+from redis import asyncio as aioredis
+
+app = FastAPI()
+
+
+@cache()
+async def get_cache():
+    return 1
+
+
+@app.get(&quot;/&quot;)
+@cache(expire=60)
+async def index():
+    return dict(hello=&quot;world&quot;)
+
+
+@app.on_event(&quot;startup&quot;)
+async def startup():
+    redis = aioredis.from_url(&quot;redis://localhost&quot;, encoding=&quot;utf8&quot;, decode_responses=True)
+    FastAPICache.init(RedisBackend(redis), prefix=&quot;fastapi-cache&quot;)
+
+```</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -103,7 +103,9 @@</span><span class="line ">                     return coder.decode(ret)</span><span class="line ">                 ret = await ensure_async_func(*args, **kwargs)</span><span class="line ">                 try:</span><span class="line del">-                    await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())</span><span class="line add">+                    await backend.set(</span><span class="line add">+                        cache_key, coder.encode(ret), expire or FastAPICache.get_expire()</span><span class="line add">+                    )</span><span class="line ">                 except ConnectionError:</span><span class="line ">                     pass</span><span class="line ">                 return ret</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def cache(
+    expire: Optional[int] = None,
+    coder: Optional[Type[Coder]] = None,
+    key_builder: Optional[Callable[..., Any]] = None,
+    namespace: Optional[str] = &quot;&quot;,
+) -&gt; Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+
+    def wrapper(func: Callable[P, Awaitable[R]]) -&gt; Callable[P, Awaitable[R]]:
+        signature = inspect.signature(func)
+        request_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Request),
+            None,
+        )
+        response_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Response),
+            None,
+        )
+        parameters = [*signature.parameters.values()]
+        if not request_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;request&quot;,
+                    annotation=Request,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if not response_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;response&quot;,
+                    annotation=Response,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if parameters:
+            signature = signature.replace(parameters=parameters)
+        func.__signature__ = signature
+
+        @wraps(func)
+        async def inner(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+            nonlocal coder
+            nonlocal expire
+            nonlocal key_builder
+
+            async def ensure_async_func(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+                &quot;&quot;&quot;Run cached sync functions in thread pool just like FastAPI.&quot;&quot;&quot;
+                # if the wrapped function does NOT have request or response in its function signature,
+                # make sure we don&#x27;t pass them in as keyword arguments
+                if not request_param:
+                    kwargs.pop(&quot;request&quot;, None)
+                if not response_param:
+                    kwargs.pop(&quot;response&quot;, None)
+
+                if inspect.iscoroutinefunction(func):
+                    # async, return as is.
+                    # unintuitively, we have to await once here, so that caller
+                    # does not have to await twice. See
+                    # https://stackoverflow.com/a/59268198/532513
+                    return await func(*args, **kwargs)
+                else:
+                    # sync, wrap in thread and return async
+                    # see above why we have to await even although caller also awaits.
+                    return await run_in_threadpool(func, *args, **kwargs)
+
+            copy_kwargs = kwargs.copy()
+            request: Optional[Request] = copy_kwargs.pop(&quot;request&quot;, None)
+            response: Optional[Response] = copy_kwargs.pop(&quot;response&quot;, None)
+            if (
+                request and request.headers.get(&quot;Cache-Control&quot;) in (&quot;no-store&quot;, &quot;no-cache&quot;)
+            ) or not FastAPICache.get_enable():
+                return await ensure_async_func(*args, **kwargs)
+
+            coder = coder or FastAPICache.get_coder()
+            expire = expire or FastAPICache.get_expire()
+            key_builder = key_builder or FastAPICache.get_key_builder()
+            backend = FastAPICache.get_backend()
+
+            if inspect.iscoroutinefunction(key_builder):
+                cache_key = await key_builder(
+                    func,
+                    namespace,
+                    request=request,
+                    response=response,
+                    args=args,
+                    kwargs=copy_kwargs,
+                )
+            else:
+                cache_key = key_builder(
+                    func,
+                    namespace,
+                    request=request,
+                    response=response,
+                    args=args,
+                    kwargs=copy_kwargs,
+                )
+            try:
+                ttl, ret = await backend.get_with_ttl(cache_key)
+            except ConnectionError:
+                ttl, ret = 0, None
+            if not request:
+                if ret is not None:
+                    return coder.decode(ret)
+                ret = await ensure_async_func(*args, **kwargs)
+                try:
+                    await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+                except ConnectionError:
+                    pass
+                return ret
+
+            if request.method != &quot;GET&quot;:
+                return await ensure_async_func(request, *args, **kwargs)
+
+            if_none_match = request.headers.get(&quot;if-none-match&quot;)
+            if ret is not None:
+                if response:
+                    response.headers[&quot;Cache-Control&quot;] = f&quot;max-age={ttl}&quot;
+                    etag = f&quot;W/{hash(ret)}&quot;
+                    if if_none_match == etag:
+                        response.status_code = 304
+                        return response
+                    response.headers[&quot;ETag&quot;] = etag
+                return coder.decode(ret)
+
+            ret = await ensure_async_func(*args, **kwargs)
+
+            try:
+                await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+            except ConnectionError:
+                pass
+            return ret
+
+        return inner
+
+    return wrapper</pre></div><div><h3>Code after</h3><pre class="">def cache(
+    expire: Optional[int] = None,
+    coder: Optional[Type[Coder]] = None,
+    key_builder: Optional[Callable[..., Any]] = None,
+    namespace: Optional[str] = &quot;&quot;,
+) -&gt; Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+
+    def wrapper(func: Callable[P, Awaitable[R]]) -&gt; Callable[P, Awaitable[R]]:
+        signature = inspect.signature(func)
+        request_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Request),
+            None,
+        )
+        response_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Response),
+            None,
+        )
+        parameters = [*signature.parameters.values()]
+        if not request_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;request&quot;,
+                    annotation=Request,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if not response_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;response&quot;,
+                    annotation=Response,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if parameters:
+            signature = signature.replace(parameters=parameters)
+        func.__signature__ = signature
+
+        @wraps(func)
+        async def inner(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+            nonlocal coder
+            nonlocal expire
+            nonlocal key_builder
+
+            async def ensure_async_func(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+                &quot;&quot;&quot;Run cached sync functions in thread pool just like FastAPI.&quot;&quot;&quot;
+                # if the wrapped function does NOT have request or response in its function signature,
+                # make sure we don&#x27;t pass them in as keyword arguments
+                if not request_param:
+                    kwargs.pop(&quot;request&quot;, None)
+                if not response_param:
+                    kwargs.pop(&quot;response&quot;, None)
+
+                if inspect.iscoroutinefunction(func):
+                    # async, return as is.
+                    # unintuitively, we have to await once here, so that caller
+                    # does not have to await twice. See
+                    # https://stackoverflow.com/a/59268198/532513
+                    return await func(*args, **kwargs)
+                else:
+                    # sync, wrap in thread and return async
+                    # see above why we have to await even although caller also awaits.
+                    return await run_in_threadpool(func, *args, **kwargs)
+
+            copy_kwargs = kwargs.copy()
+            request: Optional[Request] = copy_kwargs.pop(&quot;request&quot;, None)
+            response: Optional[Response] = copy_kwargs.pop(&quot;response&quot;, None)
+            if (
+                request and request.headers.get(&quot;Cache-Control&quot;) in (&quot;no-store&quot;, &quot;no-cache&quot;)
+            ) or not FastAPICache.get_enable():
+                return await ensure_async_func(*args, **kwargs)
+
+            coder = coder or FastAPICache.get_coder()
+            expire = expire or FastAPICache.get_expire()
+            key_builder = key_builder or FastAPICache.get_key_builder()
+            backend = FastAPICache.get_backend()
+
+            if inspect.iscoroutinefunction(key_builder):
+                cache_key = await key_builder(
+                    func,
+                    namespace,
+                    request=request,
+                    response=response,
+                    args=args,
+                    kwargs=copy_kwargs,
+                )
+            else:
+                cache_key = key_builder(
+                    func,
+                    namespace,
+                    request=request,
+                    response=response,
+                    args=args,
+                    kwargs=copy_kwargs,
+                )
+            try:
+                ttl, ret = await backend.get_with_ttl(cache_key)
+            except ConnectionError:
+                ttl, ret = 0, None
+            if not request:
+                if ret is not None:
+                    return coder.decode(ret)
+                ret = await ensure_async_func(*args, **kwargs)
+                try:
+                    await backend.set(
+                        cache_key, coder.encode(ret), expire or FastAPICache.get_expire()
+                    )
+                except ConnectionError:
+                    pass
+                return ret
+
+            if request.method != &quot;GET&quot;:
+                return await ensure_async_func(request, *args, **kwargs)
+
+            if_none_match = request.headers.get(&quot;if-none-match&quot;)
+            if ret is not None:
+                if response:
+                    response.headers[&quot;Cache-Control&quot;] = f&quot;max-age={ttl}&quot;
+                    etag = f&quot;W/{hash(ret)}&quot;
+                    if if_none_match == etag:
+                        response.status_code = 304
+                        return response
+                    response.headers[&quot;ETag&quot;] = etag
+                return coder.decode(ret)
+
+            ret = await ensure_async_func(*args, **kwargs)
+
+            try:
+                await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+            except ConnectionError:
+                pass
+            return ret
+
+        return inner
+
+    return wrapper</pre></div></div></div><div class="card" id="p0002"><h2>#2 · humanize.number.ordinal</h2><div class="meta">split: pilot · repo: humanize · event: changed · edge: documents · fragment: docstring:humanize.number.ordinal</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Converts an integer to its ordinal as a string.
+
+For example, 1 is &quot;1st&quot;, 2 is &quot;2nd&quot;, 3 is &quot;3rd&quot;, etc. Works for any integer or
+anything `int()` will turn into an integer. Anything else will return the output
+of str(value).
+
+Examples:
+    ```pycon
+    &gt;&gt;&gt; ordinal(1)
+    &#x27;1st&#x27;
+    &gt;&gt;&gt; ordinal(1002)
+    &#x27;1002nd&#x27;
+    &gt;&gt;&gt; ordinal(103)
+    &#x27;103rd&#x27;
+    &gt;&gt;&gt; ordinal(4)
+    &#x27;4th&#x27;
+    &gt;&gt;&gt; ordinal(12)
+    &#x27;12th&#x27;
+    &gt;&gt;&gt; ordinal(101)
+    &#x27;101st&#x27;
+    &gt;&gt;&gt; ordinal(111)
+    &#x27;111th&#x27;
+    &gt;&gt;&gt; ordinal(&quot;something else&quot;)
+    &#x27;something else&#x27;
+    &gt;&gt;&gt; ordinal([1, 2, 3]) == &quot;[1, 2, 3]&quot;
+    True
+
+    ```
+
+Args:
+    value (int, str, float): Integer to convert.
+    gender (str): Gender for translations. Accepts either &quot;male&quot; or &quot;female&quot;.
+
+Returns:
+    str: Ordinal string.</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -8,32 +8,6 @@</span><span class="line ">         value = int(value)</span><span class="line ">     except (TypeError, ValueError):</span><span class="line ">         return str(value)</span><span class="line del">-    if gender == &quot;male&quot;:</span><span class="line del">-        t = (</span><span class="line del">-            P_(&quot;0 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;1 (male)&quot;, &quot;st&quot;),</span><span class="line del">-            P_(&quot;2 (male)&quot;, &quot;nd&quot;),</span><span class="line del">-            P_(&quot;3 (male)&quot;, &quot;rd&quot;),</span><span class="line del">-            P_(&quot;4 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;5 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;6 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;7 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;8 (male)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;9 (male)&quot;, &quot;th&quot;),</span><span class="line del">-        )</span><span class="line del">-    else:</span><span class="line del">-        t = (</span><span class="line del">-            P_(&quot;0 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;1 (female)&quot;, &quot;st&quot;),</span><span class="line del">-            P_(&quot;2 (female)&quot;, &quot;nd&quot;),</span><span class="line del">-            P_(&quot;3 (female)&quot;, &quot;rd&quot;),</span><span class="line del">-            P_(&quot;4 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;5 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;6 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;7 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;8 (female)&quot;, &quot;th&quot;),</span><span class="line del">-            P_(&quot;9 (female)&quot;, &quot;th&quot;),</span><span class="line del">-        )</span><span class="line del">-    if value % 100 in (11, 12, 13):  # special case</span><span class="line del">-        return f&quot;{value}{t[0]}&quot;</span><span class="line del">-    return f&quot;{value}{t[value % 10]}&quot;</span><span class="line add">+    gender = &quot;male&quot; if gender == &quot;male&quot; else &quot;female&quot;</span><span class="line add">+    digit = 0 if value % 100 in (11, 12, 13) else value % 10</span><span class="line add">+    return f&quot;{value}{P_(f&#x27;{digit} ({gender})&#x27;, _ORDINAL_SUFFIXES[digit])}&quot;</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    import math
+
+    try:
+        if not math.isfinite(float(value)):
+            return _format_not_finite(float(value))
+        value = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if gender == &quot;male&quot;:
+        t = (
+            P_(&quot;0 (male)&quot;, &quot;th&quot;),
+            P_(&quot;1 (male)&quot;, &quot;st&quot;),
+            P_(&quot;2 (male)&quot;, &quot;nd&quot;),
+            P_(&quot;3 (male)&quot;, &quot;rd&quot;),
+            P_(&quot;4 (male)&quot;, &quot;th&quot;),
+            P_(&quot;5 (male)&quot;, &quot;th&quot;),
+            P_(&quot;6 (male)&quot;, &quot;th&quot;),
+            P_(&quot;7 (male)&quot;, &quot;th&quot;),
+            P_(&quot;8 (male)&quot;, &quot;th&quot;),
+            P_(&quot;9 (male)&quot;, &quot;th&quot;),
+        )
+    else:
+        t = (
+            P_(&quot;0 (female)&quot;, &quot;th&quot;),
+            P_(&quot;1 (female)&quot;, &quot;st&quot;),
+            P_(&quot;2 (female)&quot;, &quot;nd&quot;),
+            P_(&quot;3 (female)&quot;, &quot;rd&quot;),
+            P_(&quot;4 (female)&quot;, &quot;th&quot;),
+            P_(&quot;5 (female)&quot;, &quot;th&quot;),
+            P_(&quot;6 (female)&quot;, &quot;th&quot;),
+            P_(&quot;7 (female)&quot;, &quot;th&quot;),
+            P_(&quot;8 (female)&quot;, &quot;th&quot;),
+            P_(&quot;9 (female)&quot;, &quot;th&quot;),
+        )
+    if value % 100 in (11, 12, 13):  # special case
+        return f&quot;{value}{t[0]}&quot;
+    return f&quot;{value}{t[value % 10]}&quot;</pre></div><div><h3>Code after</h3><pre class="">def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    import math
+
+    try:
+        if not math.isfinite(float(value)):
+            return _format_not_finite(float(value))
+        value = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+    gender = &quot;male&quot; if gender == &quot;male&quot; else &quot;female&quot;
+    digit = 0 if value % 100 in (11, 12, 13) else value % 10
+    return f&quot;{value}{P_(f&#x27;{digit} ({gender})&#x27;, _ORDINAL_SUFFIXES[digit])}&quot;</pre></div></div></div><div class="card" id="p0003"><h2>#3 · loguru._logger.Logger.parse</h2><div class="meta">split: pilot · repo: loguru · event: changed · edge: documents · fragment: docstring:loguru._logger.Logger.parse</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Parse raw logs and extract each entry as a |dict|.
+
+The logging format has to be specified as the regex ``pattern``, it will then be
+used to parse the ``file`` and retrieve each entry based on the named groups present
+in the regex.
+
+Parameters
+----------
+file : |str|, |Path| or |file-like object|_
+    The path of the log file to be parsed, or an already opened file object.
+pattern : |str| or |re.Pattern|_
+    The regex to use for logs parsing, it should contain named groups which will be included
+    in the returned dict.
+cast : |callable|_ or |dict|, optional
+    A function that should convert in-place the regex groups parsed (a dict of string
+    values) to more appropriate types. If a dict is passed, it should be a mapping between
+    keys of parsed log dict and the function that should be used to convert the associated
+    value.
+chunk : |int|, optional
+    The number of bytes read while iterating through the logs, this avoids having to load
+    the whole file in memory.
+
+Yields
+------
+:class:`dict`
+    The dict mapping regex named groups to matched values, as returned by |match.groupdict|
+    and optionally converted according to ``cast`` argument.
+
+Examples
+--------
+&gt;&gt;&gt; reg = r&quot;(?P&lt;lvl&gt;[0-9]+): (?P&lt;msg&gt;.*)&quot;    # If log format is &quot;{level.no} - {message}&quot;
+&gt;&gt;&gt; for e in logger.parse(&quot;file.log&quot;, reg):  # A file line could be &quot;10 - A debug message&quot;
+...     print(e)                             # =&gt; {&#x27;lvl&#x27;: &#x27;10&#x27;, &#x27;msg&#x27;: &#x27;A debug message&#x27;}
+
+&gt;&gt;&gt; caster = dict(lvl=int)                   # Parse &#x27;lvl&#x27; key as an integer
+&gt;&gt;&gt; for e in logger.parse(&quot;file.log&quot;, reg, cast=caster):
+...     print(e)                             # =&gt; {&#x27;lvl&#x27;: 10, &#x27;msg&#x27;: &#x27;A debug message&#x27;}
+
+&gt;&gt;&gt; def cast(groups):
+...     if &quot;date&quot; in groups:
+...         groups[&quot;date&quot;] = datetime.strptime(groups[&quot;date&quot;], &quot;%Y-%m-%d %H:%M:%S&quot;)
+...
+&gt;&gt;&gt; with open(&quot;file.log&quot;) as file:
+...     for log in logger.parse(file, reg, cast=cast):
+...         print(log[&quot;date&quot;], log[&quot;something_else&quot;])</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -2,11 +2,18 @@</span><span class="line ">     def parse(file, pattern, *, cast={}, chunk=2**16):  # noqa: B006</span><span class="line ">         &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;</span><span class="line ">         if isinstance(file, (str, PathLike)):</span><span class="line del">-            should_close = True</span><span class="line del">-            fileobj = open(str(file))</span><span class="line add">+</span><span class="line add">+            @contextlib.contextmanager</span><span class="line add">+            def opener():</span><span class="line add">+                with open(str(file)) as fileobj:</span><span class="line add">+                    yield fileobj</span><span class="line add">+</span><span class="line ">         elif hasattr(file, &quot;read&quot;) and callable(file.read):</span><span class="line del">-            should_close = False</span><span class="line del">-            fileobj = file</span><span class="line add">+</span><span class="line add">+            @contextlib.contextmanager</span><span class="line add">+            def opener():</span><span class="line add">+                yield file</span><span class="line add">+</span><span class="line ">         else:</span><span class="line ">             raise TypeError(</span><span class="line ">                 &quot;Invalid file, it should be a string path or a file object, not: &#x27;%s&#x27;&quot;</span><span class="line hdr">@@ -35,12 +42,10 @@</span><span class="line ">                 % type(pattern).__name__</span><span class="line ">             ) from None</span><span class="line "> </span><span class="line del">-        matches = Logger._find_iter(fileobj, regex, chunk)</span><span class="line add">+        with opener() as fileobj:</span><span class="line add">+            matches = Logger._find_iter(fileobj, regex, chunk)</span><span class="line "> </span><span class="line del">-        for match in matches:</span><span class="line del">-            groups = match.groupdict()</span><span class="line del">-            cast_function(groups)</span><span class="line del">-            yield groups</span><span class="line del">-</span><span class="line del">-        if should_close:</span><span class="line del">-            fileobj.close()</span><span class="line add">+            for match in matches:</span><span class="line add">+                groups = match.groupdict()</span><span class="line add">+                cast_function(groups)</span><span class="line add">+                yield groups</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">@staticmethod
+    def parse(file, pattern, *, cast={}, chunk=2**16):  # noqa: B006
+        &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+        if isinstance(file, (str, PathLike)):
+            should_close = True
+            fileobj = open(str(file))
+        elif hasattr(file, &quot;read&quot;) and callable(file.read):
+            should_close = False
+            fileobj = file
+        else:
+            raise TypeError(
+                &quot;Invalid file, it should be a string path or a file object, not: &#x27;%s&#x27;&quot;
+                % type(file).__name__
+            )
+
+        if isinstance(cast, dict):
+
+            def cast_function(groups):
+                for key, converter in cast.items():
+                    if key in groups:
+                        groups[key] = converter(groups[key])
+
+        elif callable(cast):
+            cast_function = cast
+        else:
+            raise TypeError(
+                &quot;Invalid cast, it should be a function or a dict, not: &#x27;%s&#x27;&quot; % type(cast).__name__
+            )
+
+        try:
+            regex = re.compile(pattern)
+        except TypeError:
+            raise TypeError(
+                &quot;Invalid pattern, it should be a string or a compiled regex, not: &#x27;%s&#x27;&quot;
+                % type(pattern).__name__
+            ) from None
+
+        matches = Logger._find_iter(fileobj, regex, chunk)
+
+        for match in matches:
+            groups = match.groupdict()
+            cast_function(groups)
+            yield groups
+
+        if should_close:
+            fileobj.close()</pre></div><div><h3>Code after</h3><pre class="">@staticmethod
+    def parse(file, pattern, *, cast={}, chunk=2**16):  # noqa: B006
+        &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+        if isinstance(file, (str, PathLike)):
+
+            @contextlib.contextmanager
+            def opener():
+                with open(str(file)) as fileobj:
+                    yield fileobj
+
+        elif hasattr(file, &quot;read&quot;) and callable(file.read):
+
+            @contextlib.contextmanager
+            def opener():
+                yield file
+
+        else:
+            raise TypeError(
+                &quot;Invalid file, it should be a string path or a file object, not: &#x27;%s&#x27;&quot;
+                % type(file).__name__
+            )
+
+        if isinstance(cast, dict):
+
+            def cast_function(groups):
+                for key, converter in cast.items():
+                    if key in groups:
+                        groups[key] = converter(groups[key])
+
+        elif callable(cast):
+            cast_function = cast
+        else:
+            raise TypeError(
+                &quot;Invalid cast, it should be a function or a dict, not: &#x27;%s&#x27;&quot; % type(cast).__name__
+            )
+
+        try:
+            regex = re.compile(pattern)
+        except TypeError:
+            raise TypeError(
+                &quot;Invalid pattern, it should be a string or a compiled regex, not: &#x27;%s&#x27;&quot;
+                % type(pattern).__name__
+            ) from None
+
+        with opener() as fileobj:
+            matches = Logger._find_iter(fileobj, regex, chunk)
+
+            for match in matches:
+                groups = match.groupdict()
+                cast_function(groups)
+                yield groups</pre></div></div></div><div class="card" id="p0004"><h2>#4 · dotenv.cli.list</h2><div class="meta">split: pilot · repo: python-dotenv · event: changed · edge: documents · fragment: docstring:dotenv.cli.list</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Display all the stored key/value.</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -7,18 +7,16 @@</span><span class="line "> def list(ctx: click.Context, format: bool) -&gt; None:</span><span class="line ">     &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;</span><span class="line ">     file = ctx.obj[&#x27;FILE&#x27;]</span><span class="line del">-    if not os.path.isfile(file):</span><span class="line del">-        raise click.BadParameter(</span><span class="line del">-            f&#x27;Path &quot;{file}&quot; does not exist.&#x27;,</span><span class="line del">-            ctx=ctx</span><span class="line del">-        )</span><span class="line del">-    dotenv_as_dict = dotenv_values(file)</span><span class="line add">+</span><span class="line add">+    with stream_file(file) as stream:</span><span class="line add">+        values = dotenv_values(stream=stream)</span><span class="line add">+</span><span class="line ">     if format == &#x27;json&#x27;:</span><span class="line del">-        click.echo(json.dumps(dotenv_as_dict, indent=2, sort_keys=True))</span><span class="line add">+        click.echo(json.dumps(values, indent=2, sort_keys=True))</span><span class="line ">     else:</span><span class="line ">         prefix = &#x27;export &#x27; if format == &#x27;export&#x27; else &#x27;&#x27;</span><span class="line del">-        for k in sorted(dotenv_as_dict):</span><span class="line del">-            v = dotenv_as_dict[k]</span><span class="line add">+        for k in sorted(values):</span><span class="line add">+            v = values[k]</span><span class="line ">             if v is not None:</span><span class="line ">                 if format in (&#x27;export&#x27;, &#x27;shell&#x27;):</span><span class="line ">                     v = shlex.quote(v)</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">@cli.command()
+@click.pass_context
+@click.option(&#x27;--format&#x27;, default=&#x27;simple&#x27;,
+              type=click.Choice([&#x27;simple&#x27;, &#x27;json&#x27;, &#x27;shell&#x27;, &#x27;export&#x27;]),
+              help=&quot;The format in which to display the list. Default format is simple, &quot;
+                   &quot;which displays name=value without quotes.&quot;)
+def list(ctx: click.Context, format: bool) -&gt; None:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    file = ctx.obj[&#x27;FILE&#x27;]
+    if not os.path.isfile(file):
+        raise click.BadParameter(
+            f&#x27;Path &quot;{file}&quot; does not exist.&#x27;,
+            ctx=ctx
+        )
+    dotenv_as_dict = dotenv_values(file)
+    if format == &#x27;json&#x27;:
+        click.echo(json.dumps(dotenv_as_dict, indent=2, sort_keys=True))
+    else:
+        prefix = &#x27;export &#x27; if format == &#x27;export&#x27; else &#x27;&#x27;
+        for k in sorted(dotenv_as_dict):
+            v = dotenv_as_dict[k]
+            if v is not None:
+                if format in (&#x27;export&#x27;, &#x27;shell&#x27;):
+                    v = shlex.quote(v)
+                click.echo(f&#x27;{prefix}{k}={v}&#x27;)</pre></div><div><h3>Code after</h3><pre class="">@cli.command()
+@click.pass_context
+@click.option(&#x27;--format&#x27;, default=&#x27;simple&#x27;,
+              type=click.Choice([&#x27;simple&#x27;, &#x27;json&#x27;, &#x27;shell&#x27;, &#x27;export&#x27;]),
+              help=&quot;The format in which to display the list. Default format is simple, &quot;
+                   &quot;which displays name=value without quotes.&quot;)
+def list(ctx: click.Context, format: bool) -&gt; None:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    file = ctx.obj[&#x27;FILE&#x27;]
+
+    with stream_file(file) as stream:
+        values = dotenv_values(stream=stream)
+
+    if format == &#x27;json&#x27;:
+        click.echo(json.dumps(values, indent=2, sort_keys=True))
+    else:
+        prefix = &#x27;export &#x27; if format == &#x27;export&#x27; else &#x27;&#x27;
+        for k in sorted(values):
+            v = values[k]
+            if v is not None:
+                if format in (&#x27;export&#x27;, &#x27;shell&#x27;):
+                    v = shlex.quote(v)
+                click.echo(f&#x27;{prefix}{k}={v}&#x27;)</pre></div></div></div><div class="card" id="p0005"><h2>#5 · starlette.concurrency.run_in_threadpool</h2><div class="meta">split: pilot · repo: starlette · event: changed · edge: describes · fragment: readme:docs/release-notes.md#concurrency</div><h3>Documentation fragment (before the change)</h3><pre class="doc">### Concurrency
+
+* Add `starlette.concurrency.run_in_threadpool`. Now handles `contextvar` support.</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -1,13 +1,7 @@</span><span class="line "> async def run_in_threadpool(</span><span class="line ">     func: typing.Callable[P, T], *args: P.args, **kwargs: P.kwargs</span><span class="line "> ) -&gt; T:</span><span class="line del">-    if contextvars is not None:  # pragma: no cover</span><span class="line del">-        # Ensure we run in the same context</span><span class="line del">-        child = functools.partial(func, *args, **kwargs)</span><span class="line del">-        context = contextvars.copy_context()</span><span class="line del">-        func = context.run  # type: ignore[assignment]</span><span class="line del">-        args = (child,)  # type: ignore[assignment]</span><span class="line del">-    elif kwargs:  # pragma: no cover</span><span class="line add">+    if kwargs:  # pragma: no cover</span><span class="line ">         # run_sync doesn&#x27;t accept &#x27;kwargs&#x27;, so bind them in here</span><span class="line ">         func = functools.partial(func, **kwargs)</span><span class="line ">     return await anyio.to_thread.run_sync(func, *args)</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">async def run_in_threadpool(
+    func: typing.Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -&gt; T:
+    if contextvars is not None:  # pragma: no cover
+        # Ensure we run in the same context
+        child = functools.partial(func, *args, **kwargs)
+        context = contextvars.copy_context()
+        func = context.run  # type: ignore[assignment]
+        args = (child,)  # type: ignore[assignment]
+    elif kwargs:  # pragma: no cover
+        # run_sync doesn&#x27;t accept &#x27;kwargs&#x27;, so bind them in here
+        func = functools.partial(func, **kwargs)
+    return await anyio.to_thread.run_sync(func, *args)</pre></div><div><h3>Code after</h3><pre class="">async def run_in_threadpool(
+    func: typing.Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -&gt; T:
+    if kwargs:  # pragma: no cover
+        # run_sync doesn&#x27;t accept &#x27;kwargs&#x27;, so bind them in here
+        func = functools.partial(func, **kwargs)
+    return await anyio.to_thread.run_sync(func, *args)</pre></div></div></div><div class="card" id="p0006"><h2>#6 · fastapi_cache.decorator.cache</h2><div class="meta">split: pilot · repo: fastapi-cache · event: changed · edge: describes · fragment: readme:README.md#custom-key-builder</div><h3>Documentation fragment (before the change)</h3><pre class="doc">### Custom key builder
+
+By default use builtin key builder, if you need, you can override this and pass in `cache` or `FastAPICache.init` to take effect globally.
+
+```python
+def my_key_builder(
+    func,
+    namespace: Optional[str] = &quot;&quot;,
+    request: Request = None,
+    response: Response = None,
+    *args,
+    **kwargs,
+):
+    prefix = FastAPICache.get_prefix()
+    cache_key = f&quot;{prefix}:{namespace}:{func.__module__}:{func.__name__}:{args}:{kwargs}&quot;
+    return cache_key
+
+@app.get(&quot;/&quot;)
+@cache(expire=60,coder=JsonCoder,key_builder=my_key_builder)
+async def index(request: Request, response: Response):
+    return dict(hello=&quot;world&quot;)
+```</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -7,6 +7,36 @@</span><span class="line ">     &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;</span><span class="line "> </span><span class="line ">     def wrapper(func):</span><span class="line add">+        signature = inspect.signature(func)</span><span class="line add">+        request_param = next(</span><span class="line add">+            (param for param in signature.parameters.values() if param.annotation is Request),</span><span class="line add">+            None,</span><span class="line add">+        )</span><span class="line add">+        response_param = next(</span><span class="line add">+            (param for param in signature.parameters.values() if param.annotation is Response),</span><span class="line add">+            None,</span><span class="line add">+        )</span><span class="line add">+        parameters = [*signature.parameters.values()]</span><span class="line add">+        if not request_param:</span><span class="line add">+            parameters.append(</span><span class="line add">+                inspect.Parameter(</span><span class="line add">+                    name=&quot;request&quot;,</span><span class="line add">+                    annotation=Request,</span><span class="line add">+                    kind=inspect.Parameter.KEYWORD_ONLY,</span><span class="line add">+                ),</span><span class="line add">+            )</span><span class="line add">+        if not response_param:</span><span class="line add">+            parameters.append(</span><span class="line add">+                inspect.Parameter(</span><span class="line add">+                    name=&quot;response&quot;,</span><span class="line add">+                    annotation=Response,</span><span class="line add">+                    kind=inspect.Parameter.KEYWORD_ONLY,</span><span class="line add">+                ),</span><span class="line add">+            )</span><span class="line add">+        if parameters:</span><span class="line add">+            signature = signature.replace(parameters=parameters)</span><span class="line add">+        func.__signature__ = signature</span><span class="line add">+</span><span class="line ">         @wraps(func)</span><span class="line ">         async def inner(*args, **kwargs):</span><span class="line ">             nonlocal coder</span><span class="line hdr">@@ -48,7 +78,10 @@</span><span class="line ">                         return response</span><span class="line ">                     response.headers[&quot;ETag&quot;] = etag</span><span class="line ">                 return coder.decode(ret)</span><span class="line del">-</span><span class="line add">+            if not request_param:</span><span class="line add">+                kwargs.pop(&quot;request&quot;)</span><span class="line add">+            if not response_param:</span><span class="line add">+                kwargs.pop(&quot;response&quot;)</span><span class="line ">             if inspect.iscoroutinefunction(func):</span><span class="line ">                 ret = await func(*args, **kwargs)</span><span class="line ">             else:</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def cache(
+    expire: int = None,
+    coder: Type[Coder] = None,
+    key_builder: Callable = None,
+    namespace: Optional[str] = &quot;&quot;,
+):
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+
+    def wrapper(func):
+        @wraps(func)
+        async def inner(*args, **kwargs):
+            nonlocal coder
+            nonlocal expire
+            nonlocal key_builder
+            copy_kwargs = kwargs.copy()
+            request = copy_kwargs.pop(&quot;request&quot;, None)
+            response = copy_kwargs.pop(&quot;response&quot;, None)
+            if (
+                request and request.headers.get(&quot;Cache-Control&quot;) == &quot;no-store&quot;
+            ) or not FastAPICache.get_enable():
+                return await func(*args, **kwargs)
+
+            coder = coder or FastAPICache.get_coder()
+            expire = expire or FastAPICache.get_expire()
+            key_builder = key_builder or FastAPICache.get_key_builder()
+            backend = FastAPICache.get_backend()
+
+            cache_key = key_builder(
+                func, namespace, request=request, response=response, args=args, kwargs=copy_kwargs
+            )
+            ttl, ret = await backend.get_with_ttl(cache_key)
+            if not request:
+                if ret is not None:
+                    return coder.decode(ret)
+                ret = await func(*args, **kwargs)
+                await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+                return ret
+
+            if request.method != &quot;GET&quot;:
+                return await func(request, *args, **kwargs)
+            if_none_match = request.headers.get(&quot;if-none-match&quot;)
+            if ret is not None:
+                if response:
+                    response.headers[&quot;Cache-Control&quot;] = f&quot;max-age={ttl}&quot;
+                    etag = f&quot;W/{hash(ret)}&quot;
+                    if if_none_match == etag:
+                        response.status_code = 304
+                        return response
+                    response.headers[&quot;ETag&quot;] = etag
+                return coder.decode(ret)
+
+            if inspect.iscoroutinefunction(func):
+                ret = await func(*args, **kwargs)
+            else:
+                ret = await run_in_threadpool(func, *args, **kwargs)
+
+            await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+            return ret
+
+        return inner
+
+    return wrapper</pre></div><div><h3>Code after</h3><pre class="">def cache(
+    expire: int = None,
+    coder: Type[Coder] = None,
+    key_builder: Callable = None,
+    namespace: Optional[str] = &quot;&quot;,
+):
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+
+    def wrapper(func):
+        signature = inspect.signature(func)
+        request_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Request),
+            None,
+        )
+        response_param = next(
+            (param for param in signature.parameters.values() if param.annotation is Response),
+            None,
+        )
+        parameters = [*signature.parameters.values()]
+        if not request_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;request&quot;,
+                    annotation=Request,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if not response_param:
+            parameters.append(
+                inspect.Parameter(
+                    name=&quot;response&quot;,
+                    annotation=Response,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                ),
+            )
+        if parameters:
+            signature = signature.replace(parameters=parameters)
+        func.__signature__ = signature
+
+        @wraps(func)
+        async def inner(*args, **kwargs):
+            nonlocal coder
+            nonlocal expire
+            nonlocal key_builder
+            copy_kwargs = kwargs.copy()
+            request = copy_kwargs.pop(&quot;request&quot;, None)
+            response = copy_kwargs.pop(&quot;response&quot;, None)
+            if (
+                request and request.headers.get(&quot;Cache-Control&quot;) == &quot;no-store&quot;
+            ) or not FastAPICache.get_enable():
+                return await func(*args, **kwargs)
+
+            coder = coder or FastAPICache.get_coder()
+            expire = expire or FastAPICache.get_expire()
+            key_builder = key_builder or FastAPICache.get_key_builder()
+            backend = FastAPICache.get_backend()
+
+            cache_key = key_builder(
+                func, namespace, request=request, response=response, args=args, kwargs=copy_kwargs
+            )
+            ttl, ret = await backend.get_with_ttl(cache_key)
+            if not request:
+                if ret is not None:
+                    return coder.decode(ret)
+                ret = await func(*args, **kwargs)
+                await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+                return ret
+
+            if request.method != &quot;GET&quot;:
+                return await func(request, *args, **kwargs)
+            if_none_match = request.headers.get(&quot;if-none-match&quot;)
+            if ret is not None:
+                if response:
+                    response.headers[&quot;Cache-Control&quot;] = f&quot;max-age={ttl}&quot;
+                    etag = f&quot;W/{hash(ret)}&quot;
+                    if if_none_match == etag:
+                        response.status_code = 304
+                        return response
+                    response.headers[&quot;ETag&quot;] = etag
+                return coder.decode(ret)
+            if not request_param:
+                kwargs.pop(&quot;request&quot;)
+            if not response_param:
+                kwargs.pop(&quot;response&quot;)
+            if inspect.iscoroutinefunction(func):
+                ret = await func(*args, **kwargs)
+            else:
+                ret = await run_in_threadpool(func, *args, **kwargs)
+
+            await backend.set(cache_key, coder.encode(ret), expire or FastAPICache.get_expire())
+            return ret
+
+        return inner
+
+    return wrapper</pre></div></div></div><div class="card" id="p0007"><h2>#7 · humanize.number.intword</h2><div class="meta">split: pilot · repo: humanize · event: changed · edge: documents · fragment: docstring:humanize.number.intword</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Converts a large integer to a friendly text representation.
+
+Works best for numbers over 1 million. For example, 1_000_000 becomes &quot;1.0 million&quot;,
+1200000 becomes &quot;1.2 million&quot; and &quot;1_200_000_000&quot; becomes &quot;1.2 billion&quot;. Supports up
+to decillion (33 digits) and googol (100 digits).
+
+Examples:
+    ```pycon
+    &gt;&gt;&gt; intword(&quot;100&quot;)
+    &#x27;100&#x27;
+    &gt;&gt;&gt; intword(&quot;12400&quot;)
+    &#x27;12.4 thousand&#x27;
+    &gt;&gt;&gt; intword(&quot;1000000&quot;)
+    &#x27;1.0 million&#x27;
+    &gt;&gt;&gt; intword(1_200_000_000)
+    &#x27;1.2 billion&#x27;
+    &gt;&gt;&gt; intword(8100000000000000000000000000000000)
+    &#x27;8.1 decillion&#x27;
+    &gt;&gt;&gt; intword(None)
+    &#x27;None&#x27;
+    &gt;&gt;&gt; intword(&quot;1234000&quot;, &quot;%0.3f&quot;)
+    &#x27;1.234 million&#x27;
+
+    ```
+
+Args:
+    value (int, float, str): Integer to convert.
+    format (str): To change the number of decimal or general format of the number
+        portion.
+
+Returns:
+    str: Friendly text representation as a string, unless the value passed could not
+        be coaxed into an `int`.</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -16,26 +16,22 @@</span><span class="line ">         negative_prefix = &quot;&quot;</span><span class="line "> </span><span class="line ">     if value &lt; powers[0]:</span><span class="line del">-        return negative_prefix + str(value)</span><span class="line add">+        return f&quot;{negative_prefix}{value}&quot;</span><span class="line "> </span><span class="line del">-    for ordinal_, power in enumerate(powers[1:], 1):</span><span class="line del">-        if value &lt; power:</span><span class="line del">-            chopped = value / float(powers[ordinal_ - 1])</span><span class="line del">-            powers_difference = powers[ordinal_] / powers[ordinal_ - 1]</span><span class="line del">-            if float(format % chopped) == powers_difference:</span><span class="line del">-                chopped = value / float(powers[ordinal_])</span><span class="line del">-                singular, plural = human_powers[ordinal_]</span><span class="line del">-                return (</span><span class="line del">-                    negative_prefix</span><span class="line del">-                    + &quot; &quot;.join(</span><span class="line del">-                        [format, _ngettext(singular, plural, math.ceil(chopped))]</span><span class="line del">-                    )</span><span class="line del">-                ) % chopped</span><span class="line add">+    ordinal = bisect.bisect_right(powers, value)</span><span class="line add">+    largest_ordinal = ordinal == len(powers)</span><span class="line "> </span><span class="line del">-            singular, plural = human_powers[ordinal_ - 1]</span><span class="line del">-            return (</span><span class="line del">-                negative_prefix</span><span class="line del">-                + &quot; &quot;.join([format, _ngettext(singular, plural, math.ceil(chopped))])</span><span class="line del">-            ) % chopped</span><span class="line add">+    # Consider the biggest power of 10 that is smaller than value</span><span class="line add">+    ordinal -= 1</span><span class="line add">+    power = powers[ordinal]</span><span class="line add">+    chopped = value / power</span><span class="line add">+    rounded_value = float(format % chopped)</span><span class="line "> </span><span class="line del">-    return negative_prefix + str(value)</span><span class="line add">+    if not largest_ordinal and rounded_value * power == powers[ordinal + 1]:</span><span class="line add">+        # After rounding, we end up just at the next power</span><span class="line add">+        ordinal += 1</span><span class="line add">+        rounded_value = 1.0</span><span class="line add">+</span><span class="line add">+    singular, plural = human_powers[ordinal]</span><span class="line add">+    unit = _ngettext(singular, plural, math.ceil(rounded_value))</span><span class="line add">+    return f&quot;{negative_prefix}{format % rounded_value} {unit}&quot;</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def intword(value: NumberOrString, format: str = &quot;%.1f&quot;) -&gt; str:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    import math
+
+    try:
+        if not math.isfinite(float(value)):
+            return _format_not_finite(float(value))
+        value = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+    if value &lt; 0:
+        value *= -1
+        negative_prefix = &quot;-&quot;
+    else:
+        negative_prefix = &quot;&quot;
+
+    if value &lt; powers[0]:
+        return negative_prefix + str(value)
+
+    for ordinal_, power in enumerate(powers[1:], 1):
+        if value &lt; power:
+            chopped = value / float(powers[ordinal_ - 1])
+            powers_difference = powers[ordinal_] / powers[ordinal_ - 1]
+            if float(format % chopped) == powers_difference:
+                chopped = value / float(powers[ordinal_])
+                singular, plural = human_powers[ordinal_]
+                return (
+                    negative_prefix
+                    + &quot; &quot;.join(
+                        [format, _ngettext(singular, plural, math.ceil(chopped))]
+                    )
+                ) % chopped
+
+            singular, plural = human_powers[ordinal_ - 1]
+            return (
+                negative_prefix
+                + &quot; &quot;.join([format, _ngettext(singular, plural, math.ceil(chopped))])
+            ) % chopped
+
+    return negative_prefix + str(value)</pre></div><div><h3>Code after</h3><pre class="">def intword(value: NumberOrString, format: str = &quot;%.1f&quot;) -&gt; str:
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    import math
+
+    try:
+        if not math.isfinite(float(value)):
+            return _format_not_finite(float(value))
+        value = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+    if value &lt; 0:
+        value *= -1
+        negative_prefix = &quot;-&quot;
+    else:
+        negative_prefix = &quot;&quot;
+
+    if value &lt; powers[0]:
+        return f&quot;{negative_prefix}{value}&quot;
+
+    ordinal = bisect.bisect_right(powers, value)
+    largest_ordinal = ordinal == len(powers)
+
+    # Consider the biggest power of 10 that is smaller than value
+    ordinal -= 1
+    power = powers[ordinal]
+    chopped = value / power
+    rounded_value = float(format % chopped)
+
+    if not largest_ordinal and rounded_value * power == powers[ordinal + 1]:
+        # After rounding, we end up just at the next power
+        ordinal += 1
+        rounded_value = 1.0
+
+    singular, plural = human_powers[ordinal]
+    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+    return f&quot;{negative_prefix}{format % rounded_value} {unit}&quot;</pre></div></div></div><div class="card" id="p0008"><h2>#8 · loguru._logger.Logger.level</h2><div class="meta">split: pilot · repo: loguru · event: changed · edge: documents · fragment: docstring:loguru._logger.Logger.level</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Add, update or retrieve a logging level.
+
+Logging levels are defined by their ``name`` to which a severity ``no``, an ansi ``color``
+tag and an ``icon`` are associated and possibly modified at run-time. To |log| to a custom
+level, you should necessarily use its name, the severity number is not linked back to levels
+name (this implies that several levels can share the same severity).
+
+To add a new level, its ``name`` and its ``no`` are required. A ``color`` and an ``icon``
+can also be specified or will be empty by default.
+
+To update an existing level, pass its ``name`` with the parameters to be changed.
+
+To retrieve level information, the ``name`` solely suffices.
+
+Parameters
+----------
+name : |str|
+    The name of the logging level.
+no : |int|
+    The severity of the level to be added or updated.
+color : |str|
+    The color markup of the level to be added or updated.
+icon : |str|
+    The icon of the level to be added or updated.
+
+Returns
+-------
+``Level``
+    A |namedtuple| containing information about the level.
+
+Raises
+------
+ValueError
+    If there is no level registered with such ``name``.
+
+Examples
+--------
+&gt;&gt;&gt; level = logger.level(&quot;ERROR&quot;)
+&gt;&gt;&gt; print(level)
+Level(name=&#x27;ERROR&#x27;, no=40, color=&#x27;&lt;red&gt;&lt;bold&gt;&#x27;, icon=&#x27;❌&#x27;)
+&gt;&gt;&gt; logger.add(sys.stderr, format=&quot;{level.no} {level.icon} {message}&quot;)
+1
+&gt;&gt;&gt; logger.level(&quot;CUSTOM&quot;, no=15, color=&quot;&lt;blue&gt;&quot;, icon=&quot;@&quot;)
+Level(name=&#x27;CUSTOM&#x27;, no=15, color=&#x27;&lt;blue&gt;&#x27;, icon=&#x27;@&#x27;)
+&gt;&gt;&gt; logger.log(&quot;CUSTOM&quot;, &quot;Logging...&quot;)
+15 @ Logging...
+&gt;&gt;&gt; logger.level(&quot;WARNING&quot;, icon=r&quot;/!\&quot;)
+Level(name=&#x27;WARNING&#x27;, no=30, color=&#x27;&lt;yellow&gt;&lt;bold&gt;&#x27;, icon=&#x27;/!\\&#x27;)
+&gt;&gt;&gt; logger.warning(&quot;Updated!&quot;)
+30 /!\ Updated!</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -18,12 +18,11 @@</span><span class="line ">                     % name</span><span class="line ">                 )</span><span class="line ">             else:</span><span class="line del">-                old_no, old_color, old_icon = None, &quot;&quot;, &quot; &quot;</span><span class="line add">+                old_color, old_icon = &quot;&quot;, &quot; &quot;</span><span class="line add">+        elif no is not None:</span><span class="line add">+            raise TypeError(&quot;Level &#x27;%s&#x27; already exists, you can&#x27;t update its severity no&quot; % name)</span><span class="line ">         else:</span><span class="line del">-            _, old_no, old_color, old_icon = self.level(name)</span><span class="line del">-</span><span class="line del">-        if no is None:</span><span class="line del">-            no = old_no</span><span class="line add">+            _, no, old_color, old_icon = self.level(name)</span><span class="line "> </span><span class="line ">         if color is None:</span><span class="line ">             color = old_color</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def level(self, name, no=None, color=None, icon=None):
+        &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+        if not isinstance(name, str):
+            raise TypeError(
+                &quot;Invalid level name, it should be a string, not: &#x27;%s&#x27;&quot; % type(name).__name__
+            )
+
+        if no is color is icon is None:
+            try:
+                return self._core.levels[name]
+            except KeyError:
+                raise ValueError(&quot;Level &#x27;%s&#x27; does not exist&quot; % name) from None
+
+        if name not in self._core.levels:
+            if no is None:
+                raise ValueError(
+                    &quot;Level &#x27;%s&#x27; does not exist, you have to create it by specifying a level no&quot;
+                    % name
+                )
+            else:
+                old_no, old_color, old_icon = None, &quot;&quot;, &quot; &quot;
+        else:
+            _, old_no, old_color, old_icon = self.level(name)
+
+        if no is None:
+            no = old_no
+
+        if color is None:
+            color = old_color
+
+        if icon is None:
+            icon = old_icon
+
+        if not isinstance(no, int):
+            raise TypeError(
+                &quot;Invalid level no, it should be an integer, not: &#x27;%s&#x27;&quot; % type(no).__name__
+            )
+
+        if no &lt; 0:
+            raise ValueError(&quot;Invalid level no, it should be a positive integer, not: %d&quot; % no)
+
+        ansi = ColoredString.ansify(color)
+        level = Level(name, no, color, icon)
+
+        with self._core.lock:
+            self._core.levels[name] = level
+            self._core.levels_ansi_codes[name] = ansi
+            for handler in self._core.handlers.values():
+                handler.update_format(name)
+
+        return level</pre></div><div><h3>Code after</h3><pre class="">def level(self, name, no=None, color=None, icon=None):
+        &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+        if not isinstance(name, str):
+            raise TypeError(
+                &quot;Invalid level name, it should be a string, not: &#x27;%s&#x27;&quot; % type(name).__name__
+            )
+
+        if no is color is icon is None:
+            try:
+                return self._core.levels[name]
+            except KeyError:
+                raise ValueError(&quot;Level &#x27;%s&#x27; does not exist&quot; % name) from None
+
+        if name not in self._core.levels:
+            if no is None:
+                raise ValueError(
+                    &quot;Level &#x27;%s&#x27; does not exist, you have to create it by specifying a level no&quot;
+                    % name
+                )
+            else:
+                old_color, old_icon = &quot;&quot;, &quot; &quot;
+        elif no is not None:
+            raise TypeError(&quot;Level &#x27;%s&#x27; already exists, you can&#x27;t update its severity no&quot; % name)
+        else:
+            _, no, old_color, old_icon = self.level(name)
+
+        if color is None:
+            color = old_color
+
+        if icon is None:
+            icon = old_icon
+
+        if not isinstance(no, int):
+            raise TypeError(
+                &quot;Invalid level no, it should be an integer, not: &#x27;%s&#x27;&quot; % type(no).__name__
+            )
+
+        if no &lt; 0:
+            raise ValueError(&quot;Invalid level no, it should be a positive integer, not: %d&quot; % no)
+
+        ansi = ColoredString.ansify(color)
+        level = Level(name, no, color, icon)
+
+        with self._core.lock:
+            self._core.levels[name] = level
+            self._core.levels_ansi_codes[name] = ansi
+            for handler in self._core.handlers.values():
+                handler.update_format(name)
+
+        return level</pre></div></div></div><div class="card" id="p0009"><h2>#9 · dotenv.unset_key</h2><div class="meta">split: pilot · repo: python-dotenv · event: changed · edge: documents · fragment: docstring:dotenv.unset_key</div><h3>Documentation fragment (before the change)</h3><pre class="doc">Removes a given key from the given .env 
+
+If the .env path given doesn&#x27;t exist, fails
+If the given key doesn&#x27;t exist in the .env, fails </pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -5,10 +5,11 @@</span><span class="line ">         warnings.warn(&quot;can&#x27;t delete from %s - it doesn&#x27;t exist.&quot; % dotenv_path)</span><span class="line ">         return None</span><span class="line ">     dotenv_as_dict = OrderedDict(parse_dotenv(dotenv_path))</span><span class="line del">-    if dotenv_as_dict.has_key(key_to_unset):</span><span class="line add">+    if key_to_unset in dotenv_as_dict:</span><span class="line ">         dotenv_as_dict.pop(key_to_unset, None)</span><span class="line del">-    else: </span><span class="line del">-        warnings.warn(&quot;key %s not removed from %s - key doesn&#x27;t exist.&quot; % (key_to_unset, dotenv_path))</span><span class="line add">+    else:</span><span class="line add">+        warnings.warn(</span><span class="line add">+            &quot;key %s not removed from %s - key doesn&#x27;t exist.&quot; % (key_to_unset, dotenv_path))</span><span class="line ">         return None</span><span class="line ">     success = flatten_and_write(dotenv_path, dotenv_as_dict)</span><span class="line ">     return success, key_to_unset</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">def unset_key(dotenv_path, key_to_unset):
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    key_to_unset = str(key_to_unset)
+    if not os.path.exists(dotenv_path):
+        warnings.warn(&quot;can&#x27;t delete from %s - it doesn&#x27;t exist.&quot; % dotenv_path)
+        return None
+    dotenv_as_dict = OrderedDict(parse_dotenv(dotenv_path))
+    if dotenv_as_dict.has_key(key_to_unset):
+        dotenv_as_dict.pop(key_to_unset, None)
+    else: 
+        warnings.warn(&quot;key %s not removed from %s - key doesn&#x27;t exist.&quot; % (key_to_unset, dotenv_path))
+        return None
+    success = flatten_and_write(dotenv_path, dotenv_as_dict)
+    return success, key_to_unset</pre></div><div><h3>Code after</h3><pre class="">def unset_key(dotenv_path, key_to_unset):
+    &quot;&quot;&quot;(docstring hidden)&quot;&quot;&quot;
+    key_to_unset = str(key_to_unset)
+    if not os.path.exists(dotenv_path):
+        warnings.warn(&quot;can&#x27;t delete from %s - it doesn&#x27;t exist.&quot; % dotenv_path)
+        return None
+    dotenv_as_dict = OrderedDict(parse_dotenv(dotenv_path))
+    if key_to_unset in dotenv_as_dict:
+        dotenv_as_dict.pop(key_to_unset, None)
+    else:
+        warnings.warn(
+            &quot;key %s not removed from %s - key doesn&#x27;t exist.&quot; % (key_to_unset, dotenv_path))
+        return None
+    success = flatten_and_write(dotenv_path, dotenv_as_dict)
+    return success, key_to_unset</pre></div></div></div><div class="card" id="p0010"><h2>#10 · starlette.datastructures.UploadFile.write</h2><div class="meta">split: pilot · repo: starlette · event: changed · edge: describes · fragment: readme:docs/requests.md#request-files</div><h3>Documentation fragment (before the change)</h3><pre class="doc">#### Request Files
+
+Request files are normally sent as multipart form data (`multipart/form-data`).
+
+When you call `async with request.form() as form` you receive a `starlette.datastructures.FormData` which is an immutable
+multidict, containing both file uploads and text input. File upload items are represented as instances of `starlette.datastructures.UploadFile`.
+
+`UploadFile` has the following attributes:
+
+* `filename`: A `str` with the original file name that was uploaded (e.g. `myimage.jpg`).
+* `content_type`: A `str` with the content type (MIME type / media type) (e.g. `image/jpeg`).
+* `file`: A &lt;a href=&quot;https://docs.python.org/3/library/tempfile.html#tempfile.SpooledTemporaryFile&quot; target=&quot;_blank&quot;&gt;`SpooledTemporaryFile`&lt;/a&gt; (a &lt;a href=&quot;https://docs.python.org/3/glossary.html#term-file-like-object&quot; target=&quot;_blank&quot;&gt;file-like&lt;/a&gt; object). This is the actual Python file that you can pass directly to other functions or libraries that expect a &quot;file-like&quot; object.
+* `headers`: A `Headers` object. Often this will only be the `Content-Type` header, but if additional headers were included in the multipart field they will be included here. Note that these headers have no relationship with the headers in `Request.headers`.
+
+`UploadFile` has the following `async` methods. They all call the corresponding file methods underneath (using the internal `SpooledTemporaryFile`).
+
+* `async write(data)`: Writes `data` (`bytes`) to the file.
+* `async read(size)`: Reads `size` (`int`) bytes of the file.
+* `async seek(offset)`: Goes to the byte position `offset` (`int`) in the file.
+    * E.g., `await myfile.seek(0)` would go to the start of the file.
+* `async close()`: Closes the file.
+
+As all these methods are `async` methods, you need to &quot;await&quot; them.
+
+For example, you can get the file name and the contents with:
+
+```python
+async with request.form() as form:
+    filename = form[&quot;upload_file&quot;].filename
+    contents = await form[&quot;upload_file&quot;].read()
+```
+
+!!! info
+    As settled in [RFC-7578: 4.2](https://www.ietf.org/rfc/rfc7578.txt), form-data content part that contains file 
+    assumed to have `name` and `filename` fields in `Content-Disposition` header: `Content-Disposition: form-data;
+    name=&quot;user&quot;; filename=&quot;somefile&quot;`. Though `filename` field is optional according to RFC-7578, it helps 
+    Starlette to differentiate which data should be treated as file. If `filename` field was supplied, `UploadFile` 
+    object will be created to access underlying file, otherwise form-data part will be parsed and available as a raw 
+    string.</pre><h3>Diff of the entity</h3><pre><span class="line hdr">--- before</span><span class="line hdr">+++ after</span><span class="line hdr">@@ -1,4 +1,7 @@</span><span class="line "> async def write(self, data: bytes) -&gt; None:</span><span class="line add">+        if self.size is not None:</span><span class="line add">+            self.size += len(data)</span><span class="line add">+</span><span class="line ">         if self._in_memory:</span><span class="line ">             self.file.write(data)</span><span class="line ">         else:</span></pre><div class="cols"><div><h3>Code before</h3><pre class="">async def write(self, data: bytes) -&gt; None:
+        if self._in_memory:
+            self.file.write(data)
+        else:
+            await run_in_threadpool(self.file.write, data)</pre></div><div><h3>Code after</h3><pre class="">async def write(self, data: bytes) -&gt; None:
+        if self.size is not None:
+            self.size += len(data)
+
+        if self._in_memory:
+            self.file.write(data)
+        else:
+            await run_in_threadpool(self.file.write, data)</pre></div></div></div></body></html>

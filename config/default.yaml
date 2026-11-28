@@ -1,0 +1,93 @@
+language: python
+
+files:
+  include: ["**/*.py"]
+  exclude: [".venv/**", "venv/**", ".git/**", ".docsync/**", ".cache/**", "build/**", "dist/**", "node_modules/**"]
+
+diff:
+  min_similarity: 0.5
+
+docs:
+  readme: ["README.md", "docs/**/*.md"]
+  openapi: ["openapi.yaml", "openapi.yml", "openapi.json", "**/openapi.yaml", "**/openapi.json"]
+
+models:
+  encoder:
+    name: Qwen/Qwen3-Embedding-0.6B
+    revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    code_revision: null
+    device: cpu
+    max_chars: 2000
+    max_tokens: 1024
+    batch_size: 8
+    cache: .docsync/cache/vectors.sqlite
+  generator:
+    base_url: https://openrouter.ai/api/v1
+    model: qwen/qwen3-coder-30b-a3b-instruct
+    api_key_env: OPENROUTER_API_KEY
+    provider:
+      order: [siliconflow/fp8]
+      allow_fallbacks: false
+    temperature: 0
+    seed: 0
+    max_tokens: 1024
+    window: 262144
+    timeout: 120
+    retries: 3
+    price_in: 0.07
+    price_out: 0.28
+    tokenizer: Qwen/Qwen3-Embedding-0.6B
+    tokenizer_revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  judge:
+    base_url: https://openrouter.ai/api/v1
+    model: openai/gpt-oss-20b
+    api_key_env: OPENROUTER_API_KEY
+    provider:
+      order: [ deepinfra ]
+      allow_fallbacks: false
+    reasoning:
+      effort: low
+    temperature: 0
+    seed: 0
+    max_tokens: 4096
+    window: 131072
+    timeout: 180
+    retries: 3
+    price_in: 0.03
+    price_out: 0.14
+
+rule:
+  lexical: true
+  structural: true
+
+thresholds:
+  tau_link: null
+  tau_delta: null
+  tau_s: null
+  tau_sigma: null
+
+context:
+  enabled: true
+  index: .docsync/index
+  max_tokens: 6000
+  search_limit: 20
+  similar: 3
+  neighbors: 1
+  caller_lines: 1
+
+generation:
+  r_max: 2
+  token_limit: null
+  init_exclude: ["tests/**", "**/tests/**", "test_*.py", "**/test_*.py", "conftest.py", "**/conftest.py"]
+
+updates:
+  trailer: "Co-authored-by: docsync <docsync@users.noreply.github.com>"
+  coauthors: ["docsync", "github-actions[bot]"]
+
+experiment:
+  spec: data/dataset.yaml
+  delta: 0.05
+  boot: 10000
+  seed: 42
+  bertscore_model: roberta-large
+  human_items: 40

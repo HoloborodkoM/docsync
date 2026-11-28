@@ -1,0 +1,16 @@
+seed: 42
+max_commits: 1000
+per_commit: 3
+exclude: ["tests/**", "test/**", "**/tests/**", "docs_src/**", "examples/**", "scripts/**", "benchmarks/**"]
+quotas: {pilot: 10, cal: 80, test_per_group: 30}
+repos:
+  - {name: humanize, url: https://github.com/python-humanize/humanize.git, commit: a95004512dde4e8f0269946bb4af754382347441, split: cal}
+  - {name: fastapi-cache, url: https://github.com/long2ice/fastapi-cache.git, commit: b2143ef85e2868dace363e432a0683675577bf81, split: cal}
+  - {name: loguru, url: https://github.com/Delgan/loguru.git, commit: 58e8b7318efee74eb226b516ac626fcca54cacfe, split: cal}
+  - {name: starlette, url: https://github.com/encode/starlette.git, commit: 63d868e1b89063fa1059dafe239e41f924c33805, split: cal}
+  - {name: python-dotenv, url: https://github.com/theskumar/python-dotenv.git, commit: 4fbc6ff07215367ece731006855e732d1405992c, split: cal}
+  - {name: environs, url: https://github.com/sloria/environs.git, commit: 2a2733d98050174d69f80729eec99e80521ed2d7, split: test}
+  - {name: fastapi-users, url: https://github.com/fastapi-users/fastapi-users.git, commit: e9c57ff7ff2fd385bb0f6f795b524e9736b64290, split: test}
+  - {name: httpx, url: https://github.com/encode/httpx.git, commit: 7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016, split: test}
+  - {name: uvicorn, url: https://github.com/encode/uvicorn.git, commit: 27ec37f3d35db884f2016e9cd3838e998c3bdba6, split: test}
+  - {name: databases, url: https://github.com/encode/databases.git, commit: ae3fb16f40201d9ed0ed31bea31a289127169568, split: test}

@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from ..context import make_counter
+from ..dataset.spec import DatasetSpec, load_spec
+from ..generation.client import make_client
+from ..progress import stage
+from ..semantic import Thresholds, make_encoder
+from ..semantic.encoder import Encoder
+from . import analysis, report
+from .b3 import run_b3
+from .data import Pair, Target, experiment_dir, load_pairs, read_jsonl, targets_of
+from .decide import decisions, refit_matches
+from .generate import run_generation
+from .human import agreement, export_sheet, read_sheet
+from .judge import run_judge
+
+@dataclass
+class Setup:
+    spec: DatasetSpec
+    config: dict
+    encoder: Encoder
+    th: Thresholds
+    test: list[Pair]
+    cal: list[Pair]
+    folder: Path
+
+    @property
+    def settings(self) -> dict:
+
+        return self.config.get("experiment", {})
+
+    @property
+    def targets(self) -> list[Target]:
+        return targets_of(self.test)
+
+    def path(self, name: str) -> Path:
+        return self.folder / name
+
+    def cache(self, name: str) -> dict:
+        return read_jsonl(self.path(name))
+
+def setup(spec_path: str | Path) -> Setup:
+    spec = load_spec(spec_path)
+    config = spec.config()
+    encoder = make_encoder(config, cache=spec.root / "cache" / "vectors.sqlite")
+    calibrated = config.get("calibration", {}).get("encoder")
+    if calibrated and calibrated != encoder.name:
+        raise SystemExit(f"thresholds were calibrated for {calibrated}, encoder is {encoder.name}")
+    th = Thresholds.from_config(config)
+    return Setup(spec, config, encoder, th, load_pairs(spec, encoder, "test"), load_pairs(spec, encoder, "cal"),
+                 experiment_dir(spec))
+
+def status(s: Setup) -> list[str]:
+    targets = s.targets
+    positive = [t for t in targets if t.label == 1]
+    b3, judged = s.cache("b3.jsonl"), s.cache("judge.jsonl")
+    ctx, noctx = s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl")
+    spent = sum(x.get("cost", 0) for cache in (b3, ctx, noctx, judged) for x in cache.values())
+    return [f"test pairs: {len(s.test)}; fragments: {len(targets)}; positive fragments: {len(positive)}",
+            f"B3 decisions:              {len(b3)}/{len(s.test)}",
+            f"generation with context:   {len(ctx)}/{len(targets)}",
+
+            f"generation without context: {len(noctx)}/{len(positive)} (positive fragments only)",
+            f"judge:                     {len(judged)}/{len(positive)}",
+            f"human sheet:               {'exported' if s.path('judge_human.xlsx').is_file() else 'not exported'}",
+            f"spent so far: ${spent:.4f}"]
+
+def step_b3(s: Setup, limit: int | None = None) -> dict:
+    return run_b3(s.test, make_client(s.config), s.path("b3.jsonl"), limit)
+
+def step_generate(s: Setup, variant: str, limit: int | None = None, repo: str | None = None) -> dict:
+    targets = s.targets if variant == "ctx" else [t for t in s.targets if t.label == 1]
+    if repo:
+        targets = [t for t in targets if t.first.repo == repo]
+    return run_generation(targets, s.spec, s.encoder, make_client(s.config), make_counter(s.config), s.config,
+                          s.path(f"generation_{variant}.jsonl"), variant == "ctx", limit)
+
+def step_judge(s: Setup, limit: int | None = None) -> dict:
+    positive = [t for t in s.targets if t.label == 1]
+    return run_judge(positive, s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl"),
+                     make_client(s.config, "judge"), s.path("judge.jsonl"), int(s.settings.get("seed", 42)), limit)
+
+def human_export(s: Setup) -> tuple[Path, int]:
+    positive = [t for t in s.targets if t.label == 1]
+    path = s.path("judge_human.xlsx")
+    if path.is_file():
+        raise SystemExit(f"{path} exists; grade it or delete it to export a new sample")
+    n = export_sheet(positive, s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl"),
+                     s.cache("judge.jsonl"), path, int(s.settings.get("human_items", 40)), int(s.settings.get("seed", 42)))
+    return path, n
+
+def judge_check(s: Setup) -> dict | None:
+    path = s.path("judge_human.xlsx")
+    if not path.is_file():
+
+        return None
+    rows = read_sheet(path)
+    return agreement(rows, s.cache("judge.jsonl")) if rows else None
+
+def run_report(s: Setup, figures: bool = True, bert: bool = True) -> tuple[Path, Path, list[Path]]:
+    if not refit_matches(s.cal, s.th):
+        stage("WARNING: thresholds in config differ from the refit on cal; the frozen ones are used")
+    settings = s.settings
+    b3_cache = s.cache("b3.jsonl")
+    d = decisions(s.test, s.cal, s.th, b3_cache)
+    boot, seed, delta = int(settings.get("boot", 10000)), int(settings.get("seed", 42)), float(settings.get("delta", 0.05))
+    stage(f"bootstrap with B = {boot} ...")
+    result = analysis.analyse(s.test, d, b3_cache, s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl"),
+                              s.cache("judge.jsonl"), judge_check(s), delta, boot, seed,
+                              settings.get("bertscore_model", "roberta-large") if bert else None)
+    models = s.config["models"]
+    meta = {"date": date.today().isoformat(), "encoder": s.encoder.model_id, "generator": models["generator"]["model"],
+            "judge": models["judge"]["model"], "boot": boot, "seed": seed, "delta": delta}
+    result["meta"] = meta
+    json_path = analysis.save_json(result, s.path("results.json"))
+    md_path = s.path("results.md")
+    md_path.write_text(report.markdown(result, meta), encoding="utf-8")
+    pictures = report.figures(result, s.path("figures")) if figures else []
+    return json_path, md_path, pictures
