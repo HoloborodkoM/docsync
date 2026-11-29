@@ -33,7 +33,7 @@ models:
     max_tokens: 1024
     window: 262144
     timeout: 120
-    retries: 3
+    retries: 7
     price_in: 0.07
     price_out: 0.28
     tokenizer: Qwen/Qwen3-Embedding-0.6B
@@ -52,7 +52,7 @@ models:
     max_tokens: 4096
     window: 131072
     timeout: 180
-    retries: 3
+    retries: 7
     price_in: 0.03
     price_out: 0.14
 
@@ -89,5 +89,6 @@ experiment:
   delta: 0.05
   boot: 10000
   seed: 42
-  bertscore_model: roberta-large
+  bertscore_model: FacebookAI/roberta-large
+  bertscore_layers: 17
   human_items: 40

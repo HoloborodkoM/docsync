@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import atexit
 import os
 import sys
@@ -24,13 +25,14 @@ def clock(seconds: float) -> str:
 
 def _write(text: str, final: bool) -> None:
     if interactive():
-        pad = max(0, _state["line"] - len(text))
+        width = shutil.get_terminal_size((100, 20)).columns - 1
+        text = text[:width]
+        pad = max(0, min(_state["line"], width) - len(text))
         sys.stderr.write("\r" + text + " " * pad + ("\n" if final else ""))
         sys.stderr.flush()
         _state["line"] = 0 if final else len(text)
     else:
         print(text, file=sys.stderr, flush=True)
-
 
 def finish() -> None:
     if _state["line"]:
@@ -48,11 +50,12 @@ def stage(text: str) -> None:
 
 class Ticker:
     def __init__(self, label: str, total: int | None = None, every: float | None = None,
-                 vectors: bool = False):
+                 vectors: bool = False, show_vectors: bool = True):
         self.label = label
         self.total = total
         self.every = every if every is not None else (0.2 if interactive() else 5.0)
         self.vectors = vectors
+        self.show_vectors = show_vectors
         self.count = 0
         self.started: float | None = None
         self.last = 0.0
@@ -80,11 +83,11 @@ class Ticker:
             bar = "#" * filled + "-" * (WIDTH - filled)
             left = (self.total - self.count) / rate if rate > 0 else 0
             line = (f"[docsync] {self.label} [{bar}] {100 * share:3.0f}% {self.count}/{self.total} "
-                    f"{rate:.1f}/s {clock(elapsed)} left {clock(left)}")
+                    f"{rate:.1f}/s {clock(elapsed)}<{clock(left)}")
         else:
             line = f"[docsync] {self.label}: {self.count}, {rate:.1f}/s, {clock(elapsed)}"
         encoded = _state["vectors"] - self.vectors_at_start
-        if not self.vectors and encoded:
+        if not self.vectors and self.show_vectors and encoded:
             line += f" | new vectors {encoded}"
         return line
 

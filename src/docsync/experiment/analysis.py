@@ -161,18 +161,17 @@ def actuality(pairs: list[Pair], targets: list[Target], prop: dict[str, np.ndarr
             "verdict": verdict(checks)}
 
 def text_quality(targets: list[Target], with_ctx: dict, without_ctx: dict, judged: dict, prop: dict,
-                 model: str | None) -> dict:
+                 model: str | None, layers: int = 17) -> dict:
     both = [t for t in targets if t.label == 1 and t.key in with_ctx and t.key in without_ctx]
     positive = [t for t in both if t.reference]
     result = {"positives": len(both), "references": len(positive)}
-
     for name, source in (("with context", with_ctx), ("without context (no RAG)", without_ctx)):
         cands = [candidate_text(source[t.key]) for t in positive]
         refs = [t.reference for t in positive]
         same = [source[t.key] for t in both]
         row = {"BLEU": float(np.mean([bleu(c, r) for c, r in zip(cands, refs)])) if cands else None,
                "ROUGE-L": float(np.mean([rouge_l(c, r) for c, r in zip(cands, refs)])) if cands else None,
-               "BERTScore F": float(np.mean(bertscore(cands, refs, model))) if cands and model else None}
+               "BERTScore F": float(np.mean(bertscore(cands, refs, model, layers=layers))) if cands and model else None}
         key = "ctx" if source is with_ctx else "noctx"
         grades = [j[key] for j in judged.values() if key in j]
         for c in CRITERIA:
@@ -193,7 +192,8 @@ def _mean(values) -> float | None:
     return float(np.mean(values)) if values else None
 
 def analyse(test: list[Pair], d: dict[str, np.ndarray], b3: dict, with_ctx: dict, without_ctx: dict, judged: dict,
-            judge_check: dict | None, delta: float, boot: int, seed: int, bert_model: str | None) -> dict:
+            judge_check: dict | None, delta: float, boot: int, seed: int, bert_model: str | None,
+            bert_layers: int = 17) -> dict:
     targets = targets_of(test)
     position = {p.order: i for i, p in enumerate(test)}
     prop = proposed(targets, d, position)
@@ -204,7 +204,7 @@ def analyse(test: list[Pair], d: dict[str, np.ndarray], b3: dict, with_ctx: dict
     return {"pairs": len(test), "fragments": len(targets), "b3_answered": answered, "H1": h1,
             "H2": efficiency(test, targets, prop, with_ctx, b3, h1["table"][SYSTEM]["R"], delta, boot, seed),
             "H3": actuality(test, targets, prop, with_ctx, judged, use_judge, delta, boot, seed),
-            "text": text_quality(targets, with_ctx, without_ctx, judged, prop, bert_model),
+            "text": text_quality(targets, with_ctx, without_ctx, judged, prop, bert_model, bert_layers),
             "judge_check": judge_check}
 
 def save_json(result: dict, path: Path) -> Path:

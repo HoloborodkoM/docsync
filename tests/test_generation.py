@@ -93,6 +93,7 @@ def test_prompt_layout_and_parsing():
     assert parse_response("docstring", "Here:\n\"\"\"\nReturn y.\n\"\"\"")[0] == "Return y."
     assert parse_response("docstring", "<<<TEXT\nReturn z.")[0] == "Return z."
     assert parse_response("docstring", "<<<\nReturn w.\n\nReturns\n-------\nint\n>>>")[0].startswith("Return w.")
+    assert parse_response("docstring", "<<<TEXT\nSee:\n>>> f()\n1\nTEXT>>>")[0] == "See:\n>>> f()\n1"
     assert parse_response("api_endpoint", "<<<JSON\n{\"summary\": \"S\"}\nJSON>>>")[1] == {"summary": "S"}
 
 def test_budget_and_fit_keep_priority_order():

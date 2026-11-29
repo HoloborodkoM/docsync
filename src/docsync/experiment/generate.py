@@ -63,6 +63,13 @@ def facts(text: str | None, signature: list[str] | None, symbols: set[str]) -> d
     hr = hallucination_rate(text, symbols) if text_symbols(text) else None
     return {"pa": pa, "hr": hr}
 
+def commit_time(spec: DatasetSpec, repo: str, commit: str) -> int:
+    """Commits are processed in history order, so the context index re-encodes only what changed."""
+    try:
+        return int(run_git(spec.repos_dir / repo, "show", "-s", "--format=%ct", commit).strip())
+    except Exception:
+        return 0
+
 class Checkout:
     """Version of a dataset repository after the commit: worktree, workspace, link graph and context index."""
 
@@ -136,6 +143,7 @@ def run_generation(targets: list[Target], spec: DatasetSpec, encoder: Encoder, c
     by_commit: dict[tuple, list[Target]] = defaultdict(list)
     for t in todo:
         by_commit[(t.first.repo, t.first.commit)].append(t)
+    by_commit = dict(sorted(by_commit.items(), key=lambda kv: (kv[0][0], commit_time(spec, *kv[0]))))
     stage(f"generation {'with' if use_context else 'without'} context: {len(done)} done, {len(todo)} to generate "
           f"in {len(by_commit)} commits")
     checkout = Checkout(spec, encoder, config, use_context)

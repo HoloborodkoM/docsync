@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from ..progress import stage
 
 TOKEN = re.compile(r"\w+|[^\w\s]")
 
@@ -44,7 +45,8 @@ def rouge_l(candidate: str, reference: str) -> float:
     p, rec = lcs / len(c), lcs / len(r)
     return 2 * p * rec / (p + rec)
 
-def bertscore(candidates: list[str], references: list[str], model: str, batch_size: int = 8) -> list[float]:
+def bertscore(candidates: list[str], references: list[str], model: str, batch_size: int = 8,
+              layers: int | None = 17) -> list[float]:
     """F_BERT of formulas (2.7)-(2.9); the bert-score package is installed with the experiment extra."""
     if not candidates:
         return []
@@ -52,5 +54,6 @@ def bertscore(candidates: list[str], references: list[str], model: str, batch_si
         from bert_score import score
     except ImportError as err:
         raise SystemExit('bert-score is not installed; run pip install -e ".[experiment]"') from err
-    _, _, f = score(candidates, references, model_type=model, batch_size=batch_size, verbose=False)
+    stage(f"BERTScore with {model} on {len(candidates)} texts (the first run downloads the model) ...")
+    _, _, f = score(candidates, references, model_type=model, num_layers=layers, batch_size=batch_size, verbose=True)
     return [float(x) for x in f]

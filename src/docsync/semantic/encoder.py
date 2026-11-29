@@ -95,20 +95,22 @@ class Encoder:
     def text(self, text: str) -> np.ndarray | None:
         return self._mean(text_chunks(text, self.max_chars), "text")
 
-    def prefetch(self, codes: list[str], texts: list[str], batch: int = 256, log=None) -> None:
+    def prefetch(self, codes: list[str], texts: list[str], batch: int = 32, log=None) -> None:
         jobs = [(c, "code") for code in codes for c in code_chunks(code, self.max_chars)]
         jobs += [(c, "text") for text in texts for c in text_chunks(text, self.max_chars)]
         unique = sorted({self._key(kind, c): (c, kind) for c, kind in jobs}.items())
         known = set(self.cache.get([k for k, _ in unique]))
         todo = [(k, c, kind) for k, (c, kind) in unique if k not in known]
+        stage(f"vectors: {len(unique) - len(todo)} cached, {len(todo)} to encode")
+        ticker = Ticker("encoding vectors", total=len(todo), show_vectors=False)
         for start in range(0, len(todo), batch):
             part = todo[start:start + batch]
             for kind in ("code", "text"):
                 chunks = [c for _, c, k in part if k == kind]
                 if chunks:
                     self.chunk_vectors(chunks, kind)
-            if log:
-                log(f"  vectors: {min(start + batch, len(todo))}/{len(todo)} new chunks")
+            ticker.tick(len(part))
+        ticker.done()
 
 class HashEncoder(Encoder):
     name = "hash"

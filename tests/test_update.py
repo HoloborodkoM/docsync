@@ -103,9 +103,10 @@ def test_parse_cache_reuses_entities(tmp_path, repo):
     cache = ParseCache(tmp_path / "c.pickle")
     config = load_config(repo)
     first, _ = parse_repository(repo, config, cache)
+    files = len(cache.items)
     again = ParseCache(tmp_path / "c.pickle")
     second, _ = parse_repository(repo, config, again)
-    assert again.hits == cache.misses and again.misses == 0
+    assert again.hits == files > 0 and again.misses == 0
     assert [e.fingerprint for e in first] == [e.fingerprint for e in second]
 
 def test_fast_mode_and_deleted_entities(repo):
@@ -263,7 +264,7 @@ def test_git_env_inside_hooks(monkeypatch):
 def test_graph_cache_argument(repo):
     cache = ParseCache(None)
     graph, _ = build_graph(repo, load_config(repo), cache=cache)
-    assert graph.fragments and cache.misses > 0
+    assert graph.fragments and cache.items
 
 def test_cli_streams_switch_to_utf8(monkeypatch):
     from docsync.cli.main import utf8_streams
@@ -283,3 +284,10 @@ def test_apply_skips_fragments_that_are_up_to_date(repo):
          "status": "ok", "old_text": f.text, "new_text": f.text, "origin": GENERATED}
     result = apply_proposals(repo, [p], config, write=False)
     assert result.applied == [] and "already up to date" in result.skipped[0][1] and not result.files
+
+def test_missing_ca_bundle_is_replaced(monkeypatch, tmp_path):
+    import os
+    from docsync.cli.main import fix_ca_bundle
+    monkeypatch.setenv("CURL_CA_BUNDLE", str(tmp_path / "missing.crt"))
+    fix_ca_bundle()
+    assert os.path.isfile(os.environ["CURL_CA_BUNDLE"])

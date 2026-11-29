@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 from ..context import make_counter
 from ..dataset.spec import DatasetSpec, load_spec
 from ..generation.client import make_client
+from ..generation.prompts import parse_response
 from ..progress import stage
 from ..semantic import Thresholds, make_encoder
 from ..semantic.encoder import Encoder
@@ -14,7 +16,7 @@ from . import analysis, report
 from .b3 import run_b3
 from .data import Pair, Target, experiment_dir, load_pairs, read_jsonl, targets_of
 from .decide import decisions, refit_matches
-from .generate import run_generation
+from .generate import KINDS, run_generation
 from .human import agreement, export_sheet, read_sheet
 from .judge import run_judge
 
@@ -84,6 +86,31 @@ def step_judge(s: Setup, limit: int | None = None) -> dict:
     return run_judge(positive, s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl"),
                      make_client(s.config, "judge"), s.path("judge.jsonl"), int(s.settings.get("seed", 42)), limit)
 
+def repaired(s: Setup) -> set[str]:
+    path = s.path("repaired.json")
+    return set(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else set()
+
+def step_repair(s: Setup) -> dict:
+    """Re-parses the saved raw responses; fragments whose text was cut by the old parser are removed from the
+    caches and from the judge, so that generate and judge produce them again."""
+    kinds = {t.key: KINDS.get(t.first.fragment_kind, t.first.fragment_kind) for t in s.targets}
+    affected = set()
+    for name in ("generation_ctx.jsonl", "generation_noctx.jsonl"):
+        cache = s.cache(name)
+        for key, item in cache.items():
+            if not item.get("raw") or kinds.get(key) == "api_endpoint" or item.get("new_text") is None:
+                continue
+            text, _, error = parse_response(kinds.get(key, "docstring"), item["raw"])
+            if error is None and text != item["new_text"]:
+                affected.add(key)
+    for name in ("generation_ctx.jsonl", "generation_noctx.jsonl", "judge.jsonl"):
+        cache = s.cache(name)
+        kept = [item for key, item in cache.items() if key not in affected]
+        s.path(name).write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in kept), encoding="utf-8")
+    known = repaired(s) | affected
+    s.path("repaired.json").write_text(json.dumps(sorted(known), ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"affected": sorted(affected), "repaired_total": len(known)}
+
 def human_export(s: Setup) -> tuple[Path, int]:
     positive = [t for t in s.targets if t.label == 1]
     path = s.path("judge_human.xlsx")
@@ -98,8 +125,13 @@ def judge_check(s: Setup) -> dict | None:
     if not path.is_file():
 
         return None
-    rows = read_sheet(path)
-    return agreement(rows, s.cache("judge.jsonl")) if rows else None
+    changed = repaired(s)
+    rows = [r for r in read_sheet(path) if r["target"] not in changed]
+    if not rows:
+        return None
+    result = agreement(rows, s.cache("judge.jsonl"))
+    result["excluded"] = len(read_sheet(path)) - len(rows)
+    return result
 
 def run_report(s: Setup, figures: bool = True, bert: bool = True) -> tuple[Path, Path, list[Path]]:
     if not refit_matches(s.cal, s.th):
@@ -111,7 +143,8 @@ def run_report(s: Setup, figures: bool = True, bert: bool = True) -> tuple[Path,
     stage(f"bootstrap with B = {boot} ...")
     result = analysis.analyse(s.test, d, b3_cache, s.cache("generation_ctx.jsonl"), s.cache("generation_noctx.jsonl"),
                               s.cache("judge.jsonl"), judge_check(s), delta, boot, seed,
-                              settings.get("bertscore_model", "roberta-large") if bert else None)
+                              settings.get("bertscore_model", "FacebookAI/roberta-large") if bert else None,
+                              int(settings.get("bertscore_layers", 17)))
     models = s.config["models"]
     meta = {"date": date.today().isoformat(), "encoder": s.encoder.model_id, "generator": models["generator"]["model"],
             "judge": models["judge"]["model"], "boot": boot, "seed": seed, "delta": delta}

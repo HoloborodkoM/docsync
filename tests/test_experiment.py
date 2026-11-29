@@ -180,3 +180,19 @@ def test_generation_on_repository(dataset, tmp_path, use_context):
     assert read_jsonl(path) and client.calls == 1
     run_generation(targets_of([p]), spec, HashEncoder(), client, TokenCounter(), config, path, use_context)
     assert client.calls == 1
+
+def test_repair_finds_text_cut_by_old_parser(tmp_path, monkeypatch):
+    from docsync.experiment import run
+    test, cal = synthetic()
+    folder = tmp_path / "exp"
+    folder.mkdir()
+    s = run.Setup(None, {"experiment": {}}, HashEncoder(), Thresholds(0.1, 0.05, 0.05), test, cal, folder)
+    key = targets_of(test)[0].key
+    raw = "<<<TEXT\nExample:\n>>> f(1)\n2\nTEXT>>>"
+    cut = {"key": key, "new_text": "Example:", "raw": raw, "status": "ok"}
+    good = {"key": targets_of(test)[1].key, "new_text": "Fine.", "raw": "<<<TEXT\nFine.\nTEXT>>>", "status": "ok"}
+    (folder / "generation_ctx.jsonl").write_text(json.dumps(cut) + "\n" + json.dumps(good) + "\n", encoding="utf-8")
+    (folder / "judge.jsonl").write_text(json.dumps({"key": key}) + "\n", encoding="utf-8")
+    result = run.step_repair(s)
+    assert result["affected"] == [key] and list(s.cache("generation_ctx.jsonl")) == [good["key"]]
+    assert not s.cache("judge.jsonl") and run.repaired(s) == {key}

@@ -55,14 +55,15 @@ class ParseCache:
         return found
 
     def save(self) -> None:
-        if self.path is None or not self.misses:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        """Keeps only the files of the version parsed since the previous save, in memory and on disk."""
         keep = {k: v for k, v in self.items.items() if k in self.used}
-        tmp = self.path.with_suffix(".tmp")
-        with open(tmp, "wb") as fh:
-            pickle.dump({"version": self.version, "items": keep}, fh)
-        tmp.replace(self.path)
+        if self.path is not None and self.misses:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with open(tmp, "wb") as fh:
+                pickle.dump({"version": self.version, "items": keep}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            tmp.replace(self.path)
+        self.items, self.used, self.misses = keep, set(), 0
 
 _shared: dict[Path, ParseCache] = {}
 

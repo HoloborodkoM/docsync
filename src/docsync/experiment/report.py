@@ -86,7 +86,9 @@ def markdown(r: dict, meta: dict) -> str:
     jc = r.get("judge_check")
     out += ["", "## Agreement of the judge with the human check", ""]
     if jc:
-        out += [f"Graded items: {jc['n']}.", "", "| Criterion | Spearman | κ (4-5 acceptable) |", "|---|---|---|"]
+        excluded = jc.get("excluded", 0)
+        note = f" ({excluded} excluded: their text was regenerated after grading)" if excluded else ""
+        out += [f"Graded items: {jc['n']}{note}.", "", "| Criterion | Spearman | κ (4-5 acceptable) |", "|---|---|---|"]
         out += [f"| {c} | {_f(jc[c]['spearman'])} | {_f(jc[c]['kappa'])} |" for c in (*CRITERIA, "mean")]
         out += ["", f"The judge is {'reliable (κ > 0.6)' if jc['reliable'] else 'not reliable: its grades are reference only'}."]
     else:

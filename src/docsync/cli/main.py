@@ -165,6 +165,13 @@ def cmd_experiment(args: argparse.Namespace) -> int:
         experiment.step_judge(s, args.limit)
         finish()
         print("\n".join(experiment.status(s)))
+    elif args.action == "repair":
+        result = experiment.step_repair(s)
+        for key in result["affected"]:
+            print(f"cut by the old parser, removed: {key}")
+        print(f"\nremoved {len(result['affected'])} fragments; run docsync experiment generate --variant both "
+              "and docsync experiment judge to produce them again")
+        print("\n".join(experiment.status(s)))
     elif args.action == "human":
         path, n = experiment.human_export(s)
         print(f"exported {n} items to {path}; fill the columns correspondence, completeness, clarity (1-5), "
@@ -518,8 +525,19 @@ def utf8_streams() -> None:
         if hasattr(stream, "reconfigure") and encoding != "utf8":
             stream.reconfigure(encoding="utf-8", errors="replace")
 
+def fix_ca_bundle() -> None:
+    for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        value = os.environ.get(name)
+        if value and not os.path.isfile(value):
+            try:
+                import certifi
+                os.environ[name] = certifi.where()
+            except ImportError:
+                os.environ.pop(name)
+
 def main(argv: list[str] | None = None) -> int:
     utf8_streams()
+    fix_ca_bundle()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     fmt = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(prog="docsync", description=DESCRIPTION, epilog=EXAMPLES,
@@ -617,7 +635,8 @@ def main(argv: list[str] | None = None) -> int:
                                "  docsync experiment human\n  docsync experiment report\n"
                                "examples:\n  docsync experiment generate --limit 5      (try a few first)\n"
                                "  docsync experiment generate --repo httpx"), formatter_class=fmt)
-    p.add_argument("action", choices=["status", "b3", "generate", "judge", "human", "report"], help="what to do")
+    p.add_argument("action", choices=["status", "b3", "generate", "judge", "repair", "human", "report"],
+                   help="what to do")
     p.add_argument("--spec", default="data/dataset.yaml", help="dataset spec (default: data/dataset.yaml)")
     p.add_argument("--limit", type=int, default=None, help="at most this many new model calls")
     p.add_argument("--variant", choices=["ctx", "noctx", "both"], default="both",

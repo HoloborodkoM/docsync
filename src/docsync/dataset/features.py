@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from ..diff import ast_diff
+from ..progress import Ticker
 from ..semantic import Encoder, lexical_sign, link_weight, normalized_code, snippet_entity
 from ..semantic.rule import measure
 from .spec import DatasetSpec
@@ -41,7 +42,8 @@ def pair_features(spec: DatasetSpec, encoder: Encoder, splits: tuple[str, ...], 
     pairs = [p for p in _pool(spec)["pairs"] if p["split"] in splits and p["order"] in labeled]
     log(f"pairs: {len(pairs)} labeled in {', '.join(splits)}")
     prepared = []
-    for n, p in enumerate(pairs, 1):
+    ticker = Ticker("structural and lexical signs", total=len(pairs))
+    for p in pairs:
         old_text, old_fp = normalized_code(p["old_code"], p["kind"])
         new_text, new_fp = normalized_code(p["new_code"], p["kind"])
         unchanged = old_fp is not None and old_fp == new_fp
@@ -52,8 +54,8 @@ def pair_features(spec: DatasetSpec, encoder: Encoder, splits: tuple[str, ...], 
         if not unchanged and old_entity is not None and new_entity is not None:
             lam, why = lexical_sign(old_entity, new_entity, p["fragment_text"])
         prepared.append((p, old_text, new_text, unchanged, sigma, lam, "; ".join(why)))
-        if n % 100 == 0:
-            log(f"  structural sign: {n}/{len(pairs)}")
+        ticker.tick()
+    ticker.done()
     codes = [text for _, old, new, unchanged, *_ in prepared if not unchanged for text in (old, new)]
     encoder.prefetch(codes, [item[0]["fragment_text"] for item in prepared], log=log)
     rows = []

@@ -15,7 +15,7 @@ SYSTEM_CREATE = ("You maintain software documentation. You write documentation f
                  "only what the code actually does.")
 
 UNITS = {DOCSTRING: "docstring", README: "README section", API: "descriptive fields of the API operation"}
-TEXT_RE = re.compile(r"<<<(?!CURRENT|JSON)(?:TEXT)?[ \t]*\n?(.*?)\n?[ \t]*(?:(?:TEXT)?>>>|<<<|\Z)", re.S)
+TEXT_RE = re.compile(r"<<<(?!CURRENT|JSON)(?:TEXT)?[ \t]*\n?(.*?)(?:\n?[ \t]*TEXT>>>|\n[ \t]*>>>[ \t]*(?=\n|\Z)|\Z)", re.S)
 QUOTED_RE = re.compile(r'[rRuU]?("""|\'\'\')\n?(.*?)\n?[ \t]*\1', re.S)
 FENCE_RE = re.compile(r"^```[\w-]*[ \t]*\n(.*?)\n?```$", re.S)
 JSON_RE = re.compile(r"<<<JSON[ \t]*\n(.*?)\n?[ \t]*JSON>>>", re.S)
