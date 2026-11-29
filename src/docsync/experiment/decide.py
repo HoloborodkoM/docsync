@@ -7,7 +7,7 @@ from .data import Pair
 
 SYSTEM = "system"
 APPROACHES = ("B0", "B1", "B2", "B3", SYSTEM)
-ABLATIONS = ("without structural sign", "without lexical sign", "without AST-diff", "lexical sign only")
+ABLATIONS = ("without structural sign", "without lexical sign", "without AST-diff")
 
 def columns(pairs: list[Pair], line_based: bool = False) -> dict:
     """Features of the rule; line_based replaces AST-diff by a line comparison (ablation of table 2.9)."""
@@ -45,7 +45,6 @@ def decisions(test: list[Pair], cal: list[Pair], th: Thresholds, b3: dict[str, d
     result["without structural sign"] = apply_rule(c, refit(cal_c, True, False), structural=False)
     result["without lexical sign"] = apply_rule(c, refit(cal_c, False, True), lexical=False)
     result["without AST-diff"] = apply_rule(columns(test, line_based=True), refit(cal_line, True, True))
-    result["lexical sign only"] = c["lam"]
     return result
 
 def refit_matches(cal: list[Pair], th: Thresholds) -> bool:

@@ -5,9 +5,10 @@ from pathlib import Path
 
 import numpy as np
 
-from ..semantic import scores
+from ..semantic import Thresholds, scores
+from ..semantic.calibrate import predict
 from .data import GROUPS, Pair, Target, targets_of, units_of
-from .decide import ABLATIONS, SYSTEM
+from .decide import ABLATIONS, SYSTEM, apply_rule, columns
 from .judge import CRITERIA, candidate_text
 from .stats import boot_f1_diff, boot_mean_diff, boot_reduction, interval, level, mcnemar, resample
 from .textq import bertscore, bleu, rouge_l
@@ -45,6 +46,7 @@ def detection(pairs: list[Pair], d: dict[str, np.ndarray], boot: int, seed: int)
     by_kind = {kind: {k: _score_dict(d[k][kinds == kind], y[kinds == kind]) | {"n": int((kinds == kind).sum())}
                       for k in COMPARED} for kind in sorted(set(kinds.tolist()))}
     diffs = {k: interval(boot_f1_diff(d[SYSTEM], d[k], y, idx), conf) for k in ("B1", "B2", "B3")}
+    ablations = {k: interval(boot_f1_diff(d[SYSTEM], d[k], y, idx), 0.95) for k in ABLATIONS}
     mc = {}
     for g in ("(b)", "(c)"):
         mask = groups == g
@@ -54,7 +56,7 @@ def detection(pairs: list[Pair], d: dict[str, np.ndarray], boot: int, seed: int)
     checks = {f"F1 system - {k} lower bound > 0": bool(diffs[k][0] > 0) for k in ("B1", "B2", "B3")}
     checks["recall (c) system > B1"] = bool(None not in rec_c and rec_c[0] > rec_c[1])
     checks["FPR (b) system < B1"] = bool(None not in fpr_b and fpr_b[0] < fpr_b[1])
-    return {"n": len(pairs), "positives": int(y.sum()), "level": conf, "table": table, "groups": by_group, "kinds": by_kind,
+    return {"n": len(pairs), "positives": int(y.sum()), "level": conf, "table": table, "groups": by_group, "kinds": by_kind, "ablation_diff": ablations,
             "f1_diff": diffs, "mcnemar": mc, "checks": checks, "verdict": verdict(checks)}
 
 def verdict(checks: dict) -> str:
@@ -193,7 +195,7 @@ def _mean(values) -> float | None:
 
 def analyse(test: list[Pair], d: dict[str, np.ndarray], b3: dict, with_ctx: dict, without_ctx: dict, judged: dict,
             judge_check: dict | None, delta: float, boot: int, seed: int, bert_model: str | None,
-            bert_layers: int = 17) -> dict:
+            bert_layers: int = 17, hr_base: dict | None = None) -> dict:
     targets = targets_of(test)
     position = {p.order: i for i, p in enumerate(test)}
     prop = proposed(targets, d, position)
@@ -205,7 +207,46 @@ def analyse(test: list[Pair], d: dict[str, np.ndarray], b3: dict, with_ctx: dict
             "H2": efficiency(test, targets, prop, with_ctx, b3, h1["table"][SYSTEM]["R"], delta, boot, seed),
             "H3": actuality(test, targets, prop, with_ctx, judged, use_judge, delta, boot, seed),
             "text": text_quality(targets, with_ctx, without_ctx, judged, prop, bert_model, bert_layers),
-            "judge_check": judge_check}
+            "judge_check": judge_check, "hr_baseline": hr_base}
+
+def _points(pairs: list[Pair], c: dict) -> dict:
+    return {"delta": [round(float(v), 6) for v in c["delta"]], "delta_s": [round(float(v), 6) for v in c["delta_s"]],
+            "sigma": [int(v) for v in c["sigma"]], "lam": [bool(v) for v in c["lam"]],
+            "unchanged": [bool(v) for v in c["unchanged"]], "label": [p.label for p in pairs],
+            "group": [p.group for p in pairs]}
+
+def _confusion(pred: np.ndarray, y: np.ndarray) -> list[list[int]]:
+    return [[int((pred & y).sum()), int((~pred & y).sum())], [int((pred & ~y).sum()), int((~pred & ~y).sum())]]
+
+def plot_data(test: list[Pair], cal: list[Pair], th: Thresholds, d: dict[str, np.ndarray], steps: int = 41) -> dict:
+    """Data of the additional figures: measures of both splits, confusion matrices, F1 by repository and the F1
+    surface of the rule over (τΔ, τS) on the calibration split with the frozen τσ."""
+    c_test, c_cal = columns(test), columns(cal)
+    y_test, y_cal = c_test["labels"], c_cal["labels"]
+    repos = sorted({p.repo for p in test})
+    by_repo = {}
+    for repo in repos:
+        mask = np.array([p.repo == repo for p in test])
+        by_repo[repo] = {"n": int(mask.sum()), "positives": int(y_test[mask].sum()),
+                         **{k: scores(d[k][mask], y_test[mask]).f1 for k in COMPARED}}
+    live = ~c_cal["unchanged"]
+    top_d = float(np.quantile(c_cal["delta"][live], 0.98)) if live.any() else 1.0
+    top_s = float(np.quantile(c_cal["delta_s"][live], 0.98)) if live.any() else 1.0
+    grid_d = [top_d * i / (steps - 1) for i in range(steps)]
+    grid_s = [top_s * i / (steps - 1) for i in range(steps)]
+    surface = [[scores(predict(c_cal["delta"], c_cal["delta_s"], c_cal["sigma"], c_cal["unchanged"], td, ts,
+                               th.tau_sigma, True, c_cal["lam"]), y_cal).f1 for td in grid_d] for ts in grid_s]
+    factors = [round(0.5 + 0.05 * i, 2) for i in range(21)]
+    sensitivity = {"factor": factors, "cal": [], "test": []}
+    for k in factors:
+        for split, c, y in (("cal", c_cal, y_cal), ("test", c_test, y_test)):
+            pred = predict(c["delta"], c["delta_s"], c["sigma"], c["unchanged"], th.tau_delta * k, th.tau_s * k,
+                           th.tau_sigma * k, True, c["lam"])
+            sensitivity[split].append(scores(pred, y).f1)
+    return {"test": _points(test, c_test), "cal": _points(cal, c_cal), "sensitivity": sensitivity,
+            "thresholds": {"tau_delta": th.tau_delta, "tau_s": th.tau_s, "tau_sigma": th.tau_sigma},
+            "confusion": {"cal": _confusion(apply_rule(c_cal, th), y_cal), "test": _confusion(d[SYSTEM], y_test)},
+            "repos": by_repo, "surface": {"tau_delta": grid_d, "tau_s": grid_s, "f1": surface}}
 
 def save_json(result: dict, path: Path) -> Path:
     path.write_text(json.dumps(result, ensure_ascii=False, indent=1, default=float), encoding="utf-8")

@@ -1,0 +1,115 @@
+{
+ "targets": [
+  "fastapi-users@4e426d6823:docstring:fastapi_users.manager.BaseUserManager.on_after_login",
+  "fastapi-users@4e426d6823:readme:docs/configuration/user-manager.md#on_after_login",
+  "fastapi-users@5561a528db:docstring:fastapi_users.fastapi_users.FastAPIUsers.get_oauth_router",
+  "fastapi-users@55dfc07267:docstring:fastapi_users.fastapi_users.FastAPIUsers.get_oauth_associate_router",
+  "fastapi-users@5d4979f9a9:readme:docs/usage/routes.md#post-register",
+  "fastapi-users@64d3996415:docstring:fastapi_users.fastapi_users.FastAPIUsers.get_oauth_router",
+  "fastapi-users@64d3996415:docstring:fastapi_users.manager.BaseUserManager.oauth_callback",
+  "fastapi-users@72aa68c462:docstring:fastapi_users.manager.BaseUserManager.oauth_callback",
+  "fastapi-users@8fd097cbc8:docstring:fastapi_users.manager.BaseUserManager.on_after_login",
+  "fastapi-users@8fd097cbc8:readme:docs/configuration/user-manager.md#on_after_login",
+  "fastapi-users@9b57fa2e73:docstring:fastapi_users.manager.BaseUserManager.oauth_callback",
+  "fastapi-users@a4171f8bea:readme:docs/usage/routes.md#post-register",
+  "fastapi-users@ba507a78b4:docstring:fastapi_users.fastapi_users.FastAPIUsers.get_oauth_router",
+  "fastapi-users@d4227ae20f:docstring:fastapi_users.fastapi_users.FastAPIUsers.get_reset_password_router",
+  "fastapi-users@e819bb0b65:docstring:fastapi_users.authentication.Authenticator.current_user",
+  "fastapi-users@e819bb0b65:readme:docs/usage/current-user.md#current_user",
+  "fastapi-users@f578a01a8b:readme:docs/usage/routes.md#get-authorize",
+  "httpx@110ce85652:docstring:httpx._transports.base.BaseTransport.handle_request",
+  "httpx@19515e8a8b:docstring:httpx._models.Headers.raw",
+  "httpx@27b0dbc22d:readme:docs/quickstart.md#sending-binary-request-data",
+  "httpx@3046e920ea:docstring:httpx._client.AsyncClient.dispatcher_for_url",
+  "httpx@3046e920ea:docstring:httpx._client.Client.dispatcher_for_url",
+  "httpx@3462999366:readme:docs/api.md#response",
+  "httpx@39d8ee619e:docstring:httpx._models.URL.host",
+  "httpx@39d8ee619e:docstring:httpx._models.URL.netloc",
+  "httpx@59df8190a4:docstring:httpx._models.Response.encoding",
+  "httpx@84ca2010e1:docstring:httpx._api.request",
+  "httpx@8e36f2bc68:docstring:httpx._api.request",
+  "httpx@9415af643f:readme:docs/api.md#response",
+  "httpx@a9284214e2:docstring:httpx._models.Headers.items",
+  "httpx@c927f3e965:docstring:httpx._models.URL.netloc",
+  "httpx@cee1fccaca:docstring:httpx.content.encode",
+  "httpx@d0fe113945:readme:docs/quickstart.md#response-content",
+  "httpx@e19bd9bc4b:docstring:httpx.client.AsyncClient.dispatcher_for_url",
+  "httpx@ec40d04382:readme:docs/compatibility.md#streaming-responses",
+  "httpx@ec40d04382:readme:docs/quickstart.md#streaming-responses",
+  "httpx@f8981f3d12:docstring:httpx._api.request",
+  "httpx@fbb21fb1ae:docstring:httpx._content_streams.encode_request",
+  "uvicorn@016db5f7da:docstring:docs.plugins.main.add_hyperlink_to_pull_request",
+  "uvicorn@18edfa7012:docstring:uvicorn.middleware.proxy_headers._TrustedHosts.get_trusted_client_host"
+ ],
+ "result": {
+  "n": 40,
+  "rows": {
+   "developer text after the commit (reference)": {
+    "HR": 0.18154345654345652,
+    "n": 22
+   },
+   "developer text before the commit": {
+    "HR": 0.19495421245421246,
+    "n": 20
+   },
+   "generated with context": {
+    "HR": 0.17255494505494506,
+    "n": 20
+   },
+   "generated without context": {
+    "HR": 0.1742216117216117,
+    "n": 20
+   }
+  },
+  "unknown": [
+   [
+    "DELETE",
+    3
+   ],
+   [
+    "GET",
+    3
+   ],
+   [
+    "HEAD",
+    3
+   ],
+   [
+    "OPTIONS",
+    3
+   ],
+   [
+    "PATCH",
+    3
+   ],
+   [
+    "POST",
+    3
+   ],
+   [
+    "PUT",
+    3
+   ],
+   [
+    "is_verified",
+    2
+   ],
+   [
+    "Header",
+    1
+   ],
+   [
+    "Traceback",
+    1
+   ],
+   [
+    "brotli",
+    1
+   ],
+   [
+    "deflate",
+    1
+   ]
+  ]
+ }
+}

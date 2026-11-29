@@ -137,6 +137,7 @@ def test_judge_and_human_check(tmp_path):
     wb.save(path)
     check = agreement(read_sheet(path), judged)
     assert check["n"] == 3 and check["reliable"] and check["correspondence"]["kappa"] == pytest.approx(1.0)
+    assert len(check["points"]["clarity"]) == 3
 
 def git(repo, *args):
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True).stdout.decode().strip()
@@ -196,3 +197,19 @@ def test_repair_finds_text_cut_by_old_parser(tmp_path, monkeypatch):
     result = run.step_repair(s)
     assert result["affected"] == [key] and list(s.cache("generation_ctx.jsonl")) == [good["key"]]
     assert not s.cache("judge.jsonl") and run.repaired(s) == {key}
+
+def test_plot_data_and_figures(tmp_path):
+    pytest.importorskip("matplotlib")
+    from docsync.experiment.analysis import plot_data
+    from docsync.experiment.report import figures
+    test, cal = synthetic()
+    th = Thresholds(0.1, 0.05, 0.05)
+    d = decisions(test, cal, th, {"2": {"answer": 1}, "3": {"answer": 1}})
+    plots = plot_data(test, cal, th, d, steps=5)
+    assert plots["confusion"]["test"] == [[2, 0], [0, 3]] and len(plots["surface"]["f1"]) == 5
+    assert plots["repos"]["r"]["positives"] == 2 and len(plots["test"]["delta"]) == 5
+    r = analyse(test, d, {"2": {"answer": 1, "cost": 0.0001}}, {}, {}, {}, None, 0.05, 50, 1, None)
+    r["plots"] = plots
+    names = {p.name for p in figures(r, tmp_path)}
+    assert len(plots["sensitivity"]["test"]) == 21 and plots["sensitivity"]["factor"][10] == 1.0
+    assert {"confusion.png", "measures.png", "surface.png", "repos.png", "cost_f1.png", "sensitivity.png"} <= names

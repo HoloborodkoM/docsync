@@ -15,7 +15,6 @@ Pairs: 1045; fragments: 1020; positives: 60; B3 answers: 1045; bootstrap B = 100
 | ablation: without structural sign | 0.351 | 0.567 | 0.433 | 0.064 | 34 | 63 | 26 | 922 |
 | ablation: without lexical sign | 0.214 | 0.300 | 0.250 | 0.067 | 18 | 66 | 42 | 919 |
 | ablation: without AST-diff | 0.333 | 0.600 | 0.429 | 0.073 | 36 | 72 | 24 | 913 |
-| ablation: lexical sign only | 0.459 | 0.467 | 0.463 | 0.034 | 28 | 33 | 32 | 952 |
 
 | Approach | (a) recall | (b) FPR | (c) recall | (d) FPR |
 |---|---|---|---|---|
@@ -26,7 +25,6 @@ Pairs: 1045; fragments: 1020; positives: 60; B3 answers: 1045; bootstrap B = 100
 | ablation: without structural sign | 0.688 (33/48) | 0.112 (48/427) | 0.083 (1/12) | 0.027 (15/558) |
 | ablation: without lexical sign | 0.333 (16/48) | 0.080 (34/427) | 0.167 (2/12) | 0.057 (32/558) |
 | ablation: without AST-diff | 0.708 (34/48) | 0.117 (50/427) | 0.167 (2/12) | 0.039 (22/558) |
-| ablation: lexical sign only | 0.583 (28/48) | 0.077 (33/427) | 0.000 (0/12) | 0.000 (0/558) |
 
 | Kind of documentation | Pairs | F1 B1 | F1 B2 | F1 B3 | F1 system |
 |---|---|---|---|---|---|
@@ -38,6 +36,11 @@ Intervals of the F1 difference (system - k), level 99.00%:
 - B1: [0.122; 0.305]
 - B2: [0.176; 0.383]
 - B3: [0.048; 0.253]
+
+Ablations: F1 difference (full system - ablation), 95% interval (exploratory, no hypothesis):
+- without structural sign: [-0.076; -0.004] (significant)
+- without lexical sign: [0.056; 0.228] (significant)
+- without AST-diff: [-0.074; -0.002] (significant)
 
 McNemar test, system against B1 (exact, two-sided):
 - group (b): only the system correct 368, only B1 correct 0, p = 0.0000
@@ -114,6 +117,17 @@ Positive fragments generated in both configurations: 56; with a reference text (
 | B2 regenerate on any change | 1.000 | 0.236 |
 | B3 LLM on raw diff | 1.000 | 0.281 |
 | system (λ, Δ, ΔS, σ) | 1.000 | 0.189 |
+
+HR baseline on the same 40 positive fragments with a reference (symbols of the code after the commit):
+
+| Text | HR | fragments with symbols |
+|---|---|---|
+| developer text after the commit (reference) | 0.182 | 22 |
+| developer text before the commit | 0.195 | 20 |
+| generated with context | 0.173 | 20 |
+| generated without context | 0.174 | 20 |
+
+Most frequent names that HR counts as unknown in the generated texts: `DELETE` (3), `GET` (3), `HEAD` (3), `OPTIONS` (3), `PATCH` (3), `POST` (3), `PUT` (3), `is_verified` (2), `Header` (1), `Traceback` (1), `brotli` (1), `deflate` (1)
 
 ## Agreement of the judge with the human check
 

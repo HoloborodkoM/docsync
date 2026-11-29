@@ -69,5 +69,6 @@ def agreement(human: list[dict], judged: dict) -> dict:
             hx = [h[c] for h, _ in pairs]
             jx = [j[c] for _, j in pairs]
         result[c] = {"spearman": spearman(hx, jx), "kappa": kappa([int(v >= 4) for v in hx], [int(v >= 4) for v in jx])}
+    result["points"] = {c: [[h[c], j[c]] for h, j in pairs] for c in CRITERIA}
     result["reliable"] = bool(pairs) and result["correspondence"]["kappa"] > 0.6
     return result
