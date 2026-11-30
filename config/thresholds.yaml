@@ -1,6 +1,6 @@
 encoder: Qwen/Qwen3-Embedding-0.6B
 revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
-date: '2026-11-27'
+date: '2026-11-13'
 cal_pairs: 814
 cal_links: 2768
 f1_folds: 0.4802

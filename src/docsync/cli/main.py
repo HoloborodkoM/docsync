@@ -535,13 +535,18 @@ def fix_ca_bundle() -> None:
             except ImportError:
                 os.environ.pop(name)
 
+class CommandsHelp(argparse.RawDescriptionHelpFormatter):
+    def __init__(self, prog: str):
+        super().__init__(prog, max_help_position=18)
+        self._action_max_length = 16
+
 def main(argv: list[str] | None = None) -> int:
     utf8_streams()
     fix_ca_bundle()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     fmt = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(prog="docsync", description=DESCRIPTION, epilog=EXAMPLES,
-                                     formatter_class=fmt)
+                                     formatter_class=CommandsHelp)
     sub = parser.add_subparsers(dest="command", required=True, title="commands", metavar="COMMAND")
 
     p = sub.add_parser("parse", help="extract code entities from a file or directory",

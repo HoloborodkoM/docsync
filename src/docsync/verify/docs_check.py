@@ -139,7 +139,6 @@ def check_api(fragment: Fragment, graph: Graph, by_qual: dict[str, Entity], issu
             issue(ERROR, "api operation", f"parameter `{name}` does not exist in {handler.qualname}")
 
 def check_docs(repo: str | Path, base: str, head: str | None, staged: bool, config: dict) -> DocsReport:
-    """Scenario UC2: deterministic checks of changed documentation fragments (table 2.17); code is not changed."""
     stage(f"detecting changed documentation {base} -> {head or ('staged' if staged else 'working tree')} ...")
     paths = sorted({new for _, new in changed_files(repo, base, head, staged) if new})
     report = DocsReport()
