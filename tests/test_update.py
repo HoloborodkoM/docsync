@@ -186,6 +186,12 @@ def test_check_docs_table_2_17(repo):
     assert ("warning", "return type") in found and ("error", "api operation") in found
     assert git(repo, "diff", "--cached", "--name-only").split() == ["README.md", "openapi.yaml", "shop/scores.py"]
 
+def test_check_docs_ignores_renamed_entity_docstring(repo):
+    code = (repo / "shop" / "scores.py").read_text(encoding="utf-8").replace("def average(scores):", "def mean(scores):")
+    (repo / "shop" / "scores.py").write_text(code, encoding="utf-8")
+    report = check_docs(repo, "HEAD", None, False, load_config(repo))
+    assert report.changed == [] and report.issues == []
+
 def test_initial_generation_drafts(repo):
     config = load_config(repo)
     entities, _ = parse_repository(repo, config)

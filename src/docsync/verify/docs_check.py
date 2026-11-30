@@ -151,7 +151,9 @@ def check_docs(repo: str | Path, base: str, head: str | None, staged: bool, conf
         if file.is_file():
             current.update({f.id: f for f in file_fragments(path, file.read_bytes(), config, repo_cache(repo))})
     before = old_fragments(repo, base, paths, config)
-    changed = [f for f in current.values() if f.id not in before or before[f.id].text != f.text]
+    old_texts = {f.text for f in before.values()}
+    changed = [f for f in current.values()
+               if (f.id in before and before[f.id].text != f.text) or (f.id not in before and f.text not in old_texts)]
     report.changed = sorted(f.id for f in changed)
     if not changed:
         stage("no documentation fragments changed")
