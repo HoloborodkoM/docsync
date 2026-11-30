@@ -10,3 +10,4 @@ dist/
 .docsync/
 data/raw/
 data/repos/
+data/cache/
