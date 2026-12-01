@@ -8,7 +8,7 @@ from pathlib import Path
 from ..diff.git_source import git
 from ..progress import stage
 from ..semantic import check_pairs, undocumented, worktree
-from ..verify import check_docs
+from ..verify import check_documentation
 from .publish import GitHub, GitLab, PublishError, Report, render, suggestions_for, write_summary
 from .state import Rejected
 
@@ -94,7 +94,7 @@ def run_ci(repo: str | Path, config: dict, ctx: CiContext, generate: bool, make_
             existing = None
         if existing:
             rejected.read_comment(existing.get("body") or "")
-    docs = check_docs(repo, base, ctx.head, False, config)
+    docs = check_documentation(repo, base, ctx.head, False, config)
     if ctx.fork and generate:
         stage("pull request from a fork: secrets are unavailable, proposals are not generated")
         generate = False

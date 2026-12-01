@@ -20,7 +20,7 @@ from docsync.update import (AUTHORED, GENERATED, History, Rejected, apply_propos
 from docsync.update.apply import docstring_insert, json_edit, readme_edit, route_edit, yaml_edit
 from docsync.update.ci import detect
 from docsync.update.publish import GitHub, Report, Suggestion, render, right_lines
-from docsync.verify import check_docs
+from docsync.verify import check_documentation
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -180,7 +180,7 @@ def test_check_docs_table_2_17(repo):
     spec = spec.replace("summary: Remove all results", "summary: Remove everything")
     (repo / "openapi.yaml").write_text(spec, encoding="utf-8")
     git(repo, "add", "-A")
-    report = check_docs(repo, "HEAD", None, True, load_config(repo))
+    report = check_documentation(repo, "HEAD", None, True, load_config(repo))
     found = {(i.level, i.check) for i in report.issues}
     assert ("error", "readme mentions") in found and ("error", "parameters") in found
     assert ("warning", "return type") in found and ("error", "api operation") in found
@@ -189,7 +189,7 @@ def test_check_docs_table_2_17(repo):
 def test_check_docs_ignores_renamed_entity_docstring(repo):
     code = (repo / "shop" / "scores.py").read_text(encoding="utf-8").replace("def average(scores):", "def mean(scores):")
     (repo / "shop" / "scores.py").write_text(code, encoding="utf-8")
-    report = check_docs(repo, "HEAD", None, False, load_config(repo))
+    report = check_documentation(repo, "HEAD", None, False, load_config(repo))
     assert report.changed == [] and report.issues == []
 
 def test_initial_generation_drafts(repo):

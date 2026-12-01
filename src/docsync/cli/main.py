@@ -24,7 +24,7 @@ from ..semantic.rule import measure
 from ..templates import TARGETS, TEMPLATES
 from ..update import Rejected, apply_proposals, commit
 from ..update.ci import detect, run_ci
-from ..verify import check_docs
+from ..verify import check_documentation
 
 CLASS_NAMES = {"signature": "signature", "body": "body", "cosmetic": "cosmetic", None: "-"}
 KIND_NAMES = {"docstring": "Docstring", "readme_section": "README", "api_endpoint": "API"}
@@ -67,18 +67,18 @@ def cmd_parse(args: argparse.Namespace) -> int:
         print(f"WARNING: {err}", file=sys.stderr)
     return 0
 
-def print_diff(result: DiffResult, as_json: bool, verbose: bool) -> None:
+def print_diff(result: DiffResult, json_output: bool, verbose: bool) -> None:
     """Prints a human-readable or JSON-formatted diff of changes in a DiffResult object.
 
     Parameters:
         result: The DiffResult object containing changes and skipped files to print.
-        as_json: If True, prints the changes in JSON format. Otherwise, prints a formatted table.
+        json_output: If True, prints the changes in JSON format. Otherwise, prints a formatted table.
         verbose: If True and not printing JSON, includes additional reason details for each change.
 
     Returns:
         None
     """
-    if as_json:
+    if json_output:
         data = [{"event": c.event, "kind": c.kind,
                  "old": c.old.qualname if c.old else None,
                  "new": c.new.qualname if c.new else None,
@@ -334,7 +334,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_check_docs(args: argparse.Namespace) -> int:
     config = load_config(args.repo)
     try:
-        report = check_docs(args.repo, args.base, args.head, args.staged, config)
+        report = check_documentation(args.repo, args.base, args.head, args.staged, config)
         finish()
     except GitError as err:
         print(f"Git ERROR: {err}", file=sys.stderr)
