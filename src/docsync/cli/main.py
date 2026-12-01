@@ -72,7 +72,7 @@ def print_diff(result: DiffResult, json_output: bool, verbose: bool) -> None:
 
     Parameters:
         result: The DiffResult object containing changes and skipped files to print.
-        as_json: If True, prints the changes in JSON format. Otherwise, prints a formatted table.
+        json_output: If True, prints the changes in JSON format. Otherwise, prints a formatted table.
         verbose: If True and not printing JSON, includes additional reason details for each change.
 
     Returns:
