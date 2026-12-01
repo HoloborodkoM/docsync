@@ -30,6 +30,19 @@ CLASS_NAMES = {"signature": "signature", "body": "body", "cosmetic": "cosmetic",
 KIND_NAMES = {"docstring": "Docstring", "readme_section": "README", "api_endpoint": "API"}
 
 def cmd_parse(args: argparse.Namespace) -> int:
+    """Parse code entities from a file or directory and display or output them in JSON format.
+
+    This function processes a given path (file or directory) to extract code entities such as functions, classes, and modules. It uses configuration from the repository to determine parsing behavior and outputs the results either in a formatted table or as JSON.
+
+    Parameters:
+        args (argparse.Namespace): Parsed command-line arguments containing:
+            path (str): The path to a Python file or directory to parse.
+            repo (str): The repository root directory containing the .docsync.yaml configuration file.
+            json (bool): If True, output the entities as JSON instead of a formatted table.
+
+    Returns:
+        int: Exit code indicating success (0) or error conditions.
+    """
     target = Path(args.path)
     config = load_config(args.repo)
     if target.is_dir():
@@ -55,6 +68,16 @@ def cmd_parse(args: argparse.Namespace) -> int:
     return 0
 
 def print_diff(result: DiffResult, as_json: bool, verbose: bool) -> None:
+    """Prints a human-readable or JSON-formatted diff of changes in a DiffResult object.
+
+    Parameters:
+        result: The DiffResult object containing changes and skipped files to print.
+        as_json: If True, prints the changes in JSON format. Otherwise, prints a formatted table.
+        verbose: If True and not printing JSON, includes additional reason details for each change.
+
+    Returns:
+        None
+    """
     if as_json:
         data = [{"event": c.event, "kind": c.kind,
                  "old": c.old.qualname if c.old else None,
@@ -81,11 +104,42 @@ def print_diff(result: DiffResult, as_json: bool, verbose: bool) -> None:
         print(f"WARNING: {err}", file=sys.stderr)
 
 def cmd_diff(args: argparse.Namespace) -> int:
+    """Compare two files and display the differences detected by the diff engine.
+
+    This function loads the configuration for the repository, detects changes between the specified old and new files using the configured settings, and prints the results in either JSON format or a human-readable format depending on the arguments.
+
+    Parameters:
+        args (argparse.Namespace): Command-line arguments containing:
+            - repo (str): Path to the repository root.
+            - old (str): Path to the old file.
+            - new (str): Path to the new file.
+            - json (bool): If True, output results in JSON format.
+            - verbose (bool): If True, include additional details in the output.
+
+    Returns:
+        int: Exit code indicating success (0).
+    """
     config = load_config(args.repo)
     print_diff(detect_files(args.old, args.new, config), args.json, args.verbose)
     return 0
 
 def cmd_changes(args: argparse.Namespace) -> int:
+    """Show changes between Git tree versions.
+
+    This command compares the repository state between two Git references (base and head) and displays the detected changes in a human-readable or JSON format. It uses the configuration loaded from the repository to determine which files to include or exclude and applies similarity thresholds for change detection.
+
+    Parameters:
+        args: An argparse.Namespace object containing the following attributes:
+              - repo: Path to the Git repository root.
+              - base: Base Git reference (e.g., commit hash or branch name).
+              - head: Head Git reference (e.g., commit hash or branch name); if None, uses the working tree.
+              - staged: If True, compares only staged changes.
+              - json: If True, output is formatted as JSON.
+              - verbose: If True, include additional details for each change.
+
+    Returns:
+        int: Exit code indicating success (0) or failure (2) due to Git errors.
+    """
     config = load_config(args.repo)
     try:
         result = detect_git(args.repo, args.base, args.head, config, staged=args.staged)
@@ -96,6 +150,22 @@ def cmd_changes(args: argparse.Namespace) -> int:
     return 0
 
 def cmd_graph(args: argparse.Namespace) -> int:
+    """Build and display the code-documentation link graph.
+
+    This command constructs a graph that links documentation fragments to code entities,
+    showing how documentation specifies or describes code elements. The graph can be
+    displayed in various formats or saved to a file.
+
+    Parameters:
+        args: Command-line arguments namespace containing:
+            path: The root path of the project (default: current directory)
+            save: If True, save the graph to .docsync/graph.json
+            mermaid: If True, print the graph as Mermaid diagram code
+            json: If True, print the graph as JSON
+
+    Returns:
+        int: Exit code (0 for success)
+    """
     root = Path(args.path)
     graph, skipped = build_graph(root, load_config(root))
     if args.save:
