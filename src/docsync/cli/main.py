@@ -67,7 +67,7 @@ def cmd_parse(args: argparse.Namespace) -> int:
         print(f"WARNING: {err}", file=sys.stderr)
     return 0
 
-def print_diff(result: DiffResult, as_json: bool, verbose: bool) -> None:
+def print_diff(result: DiffResult, json_output: bool, verbose: bool) -> None:
     """Prints a human-readable or JSON-formatted diff of changes in a DiffResult object.
 
     Parameters:
@@ -78,7 +78,7 @@ def print_diff(result: DiffResult, as_json: bool, verbose: bool) -> None:
     Returns:
         None
     """
-    if as_json:
+    if json_output:
         data = [{"event": c.event, "kind": c.kind,
                  "old": c.old.qualname if c.old else None,
                  "new": c.new.qualname if c.new else None,
