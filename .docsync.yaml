@@ -1,0 +1,2 @@
+﻿files:
+  exclude: [".venv/**", ".git/**", ".docsync/**", ".cache/**", "data/**", "examples/**", "build/**", "dist/**"]

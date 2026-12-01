@@ -1,0 +1,17 @@
+# .pre-commit-config.yaml: fast consistency check before a commit (table 2.12, UC2).
+# A non-zero exit code cancels the commit; `git commit --no-verify` bypasses the hook.
+repos:
+  - repo: local
+    hooks:
+      - id: docsync-docs
+        name: docsync - changed documentation against code (UC2)
+        entry: docsync check-docs --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: docsync-fast
+        name: docsync - stale references in documentation (lambda, sigma)
+        entry: docsync check --staged --fast
+        language: system
+        pass_filenames: false
+        always_run: true
