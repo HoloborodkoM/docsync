@@ -1,2 +1,2 @@
 ﻿files:
-  exclude: [".venv/**", ".git/**", ".docsync/**", ".cache/**", "data/**", "examples/**", "build/**", "dist/**"]
+  exclude: [".venv/**", ".git/**", ".docsync/**", ".cache/**", ".pytest_cache/**", "data/**", "examples/**", "build/**", "dist/**"]
