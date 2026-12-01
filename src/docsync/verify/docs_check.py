@@ -138,7 +138,7 @@ def check_api(fragment: Fragment, graph: Graph, by_qual: dict[str, Entity], issu
         if name not in allowed and name not in PATH_PARAM.findall(fragment.route or ""):
             issue(ERROR, "api operation", f"parameter `{name}` does not exist in {handler.qualname}")
 
-def check_docs(repo: str | Path, base: str, head: str | None, staged: bool, config: dict) -> DocsReport:
+def check_documentation(repo: str | Path, base: str, head: str | None, staged: bool, config: dict) -> DocsReport:
     stage(f"detecting changed documentation {base} -> {head or ('staged' if staged else 'working tree')} ...")
     paths = sorted({new for _, new in changed_files(repo, base, head, staged) if new})
     report = DocsReport()

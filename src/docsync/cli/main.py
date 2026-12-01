@@ -24,7 +24,7 @@ from ..semantic.rule import measure
 from ..templates import TARGETS, TEMPLATES
 from ..update import Rejected, apply_proposals, commit
 from ..update.ci import detect, run_ci
-from ..verify import check_docs
+from ..verify import check_documentation
 
 CLASS_NAMES = {"signature": "signature", "body": "body", "cosmetic": "cosmetic", None: "-"}
 KIND_NAMES = {"docstring": "Docstring", "readme_section": "README", "api_endpoint": "API"}
@@ -334,7 +334,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_check_docs(args: argparse.Namespace) -> int:
     config = load_config(args.repo)
     try:
-        report = check_docs(args.repo, args.base, args.head, args.staged, config)
+        report = check_documentation(args.repo, args.base, args.head, args.staged, config)
         finish()
     except GitError as err:
         print(f"Git ERROR: {err}", file=sys.stderr)
