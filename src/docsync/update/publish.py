@@ -112,8 +112,9 @@ def render(report: Report, rejected: Rejected) -> str:
         out += ["", "### Fragments that need an update", ""]
         out += [f"- `{r['fragment_id']}` ← `{r['entity_new']}`: {r['channel']}" for r in need]
     for s in [s for s in report.suggestions if not s.inline]:
+        fence = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", s.patch)), default=0))
         out += ["", f"<details><summary>Patch for <code>{s.fragment_id}</code></summary>", "",
-                "```diff", s.patch.rstrip("\n"), "```", "</details>"]
+                f"{fence}diff", s.patch.rstrip("\n"), fence, "</details>"]
     if report.docs:
         out += ["", "### Changed documentation (documentation → code)", ""]
         for i in report.docs:
